@@ -13,7 +13,7 @@ import {
   X,
   CreditCard,
   Home,
-  LayoutGrid,
+  Link2,
   ReceiptText,
   ShieldCheck,
   Sun,
@@ -39,6 +39,10 @@ import {
   Megaphone,
   ArrowUpDown,
 } from "lucide-react";
+
+import LoginModal from "@/components/auth/LoginModal";
+import RegisterModal from "@/components/auth/RegisterModal";
+import WarrantyModal from "@/components/modals/WarrantyModal";
 
 const RUBY_ICON = "https://m1r.ai/uQ7Se.png";
 const TICKET_ICON = "https://m1r.ai/GcWS.png";
@@ -94,7 +98,7 @@ const ANNOUNCEMENTS = [
   },
   {
     highlight: "รับประกันไอดีปลอดภัย 100%",
-    text: "ทุกไอดีเปลี่ยนรหัสและผูกเมลใหม่ได้ทั้งหมด หากมีปัญหาติดต่อซัพพอร์ตได้ตลอดเวลา",
+    text: "ทุกไอดีสร้างผ่านระบบ API รับประกัน 3 วันเต็ม หากมีปัญหาคืนเงินเต็มจำนวน",
   },
 ];
 
@@ -330,7 +334,6 @@ const CATEGORIES = ["ทั้งหมด", "ไอดีเทพ / ฟูล�
 
 type SortOption = "default" | "price-asc" | "price-desc";
 
-// กองหิมะเกาะบนกล่อง (ทำงานเฉพาะตอนเมาส์เคลื่อนผ่านเท่านั้น ตอนปกติกินทรัพยากร 0%)
 function MeltableSnowCap({
   enabled,
   isDarkMode,
@@ -503,7 +506,6 @@ function MeltableSnowCap({
   );
 }
 
-// ระบบหิมะตกทั่วจอ + กองหิมะขอบล่างหน้าจอ (Batch Draw Call ลื่นสูงสุด 60-120fps)
 function InteractiveSnowSystem({
   enabled,
   isDarkMode,
@@ -616,7 +618,6 @@ function InteractiveSnowSystem({
     const render = () => {
       ctx.clearRect(0, 0, width, height);
 
-      // อัปเดตตำแหน่งเกล็ดหิมะทั้งหมด
       for (let i = 0; i < flakes.length; i++) {
         const f = flakes[i];
         f.phase += 0.015;
@@ -637,7 +638,6 @@ function InteractiveSnowSystem({
         }
       }
 
-      // 1. วาดละอองหิมะวงกลมทั้งหมดในคำสั่งเดียว (Batch Fill)
       ctx.fillStyle = isDarkMode ? "rgba(255, 255, 255, 0.72)" : "rgba(168, 85, 247, 0.42)";
       ctx.beginPath();
       for (let i = 0; i < flakes.length; i++) {
@@ -650,7 +650,6 @@ function InteractiveSnowSystem({
       }
       ctx.fill();
 
-      // 2. วาดผลึกเกล็ดหิมะ 6 แฉกทั้งหมดในคำสั่งเดียว (Batch Stroke ไม่ใช้ save/restore)
       ctx.strokeStyle = isDarkMode ? "rgba(255, 255, 255, 0.78)" : "rgba(139, 92, 246, 0.55)";
       ctx.lineWidth = 1.1;
       ctx.beginPath();
@@ -670,7 +669,6 @@ function InteractiveSnowSystem({
       }
       ctx.stroke();
 
-      // 3. วาดกองหิมะขอบล่างหน้าจอ
       if (bottomCols > 1) {
         const step = width / (bottomCols - 1);
         const nearBottom = mouseY > height - 70;
@@ -738,7 +736,6 @@ function InteractiveSnowSystem({
   );
 }
 
-// แถบประกาศเลื่อนแบบ Marquee
 function AnnouncementMarquee({
   isDarkMode,
   isSnowEnabled,
@@ -819,7 +816,6 @@ function AnnouncementMarquee({
   );
 }
 
-// ป้ายโล่เลเวลสีเหลืองพร้อมหลอด EXP สีเขียว + แสงปาด
 function RangerLevelBadge({
   level,
   expPercent = 70,
@@ -925,7 +921,6 @@ function RangerLevelBadge({
   );
 }
 
-// พื้นหลังแบบประหยัดสเปกสูงสุด
 function LightweightBackground({ isDarkMode }: { isDarkMode: boolean }) {
   return (
     <div className="pointer-events-none fixed inset-0 z-0 overflow-hidden">
@@ -960,7 +955,6 @@ function LightweightBackground({ isDarkMode }: { isDarkMode: boolean }) {
   );
 }
 
-// กล่องประวัติการซื้อเรียลไทม์มุมซ้ายล่าง
 function LiveRecentPurchasesWidget({
   isDarkMode,
   isSnowEnabled,
@@ -1198,9 +1192,13 @@ export default function HomePage() {
   const [currentPage, setCurrentPage] = useState(1);
   const [selectedProduct, setSelectedProduct] = useState<(typeof MOCK_PRODUCTS)[0] | null>(null);
 
+  // State สำหรับเปิด/ปิด Modal ทั้ง 3 หน้าต่าง
+  const [showWarrantyModal, setShowWarrantyModal] = useState(false);
+  const [showRegisterModal, setShowRegisterModal] = useState(false);
+  const [showLoginModal, setShowLoginModal] = useState(false);
+
   const productsTopRef = useRef<HTMLDivElement>(null);
 
-  // ระบบสลับโหมด สว่าง/มืด แบบ Smooth ลื่น 60fps
   const handleThemeToggle = (e: React.MouseEvent<HTMLButtonElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
     const x = rect.left + rect.width / 2;
@@ -1302,19 +1300,82 @@ export default function HomePage() {
   const totalSold = MOCK_PRODUCTS.reduce((sum, item) => sum + item.sold, 0);
 
   const stats = [
-    { label: "ผู้ใช้งาน", value: "2,480", icon: Users, accent: "text-purple-500" },
-    { label: "สินค้า", value: totalProducts.toLocaleString(), icon: Package, accent: "text-violet-500" },
-    { label: "คลังสินค้า", value: totalStock.toLocaleString(), icon: Archive, accent: "text-fuchsia-500" },
-    { label: "ขายแล้ว", value: totalSold.toLocaleString(), icon: BadgeCheck, accent: "text-emerald-500" },
+    {
+      label: "ผู้ใช้งาน",
+      value: "2,480",
+      unit: "คน",
+      icon: Users,
+      accent: isDarkMode ? "text-purple-400" : "text-purple-600",
+      topBar: "bg-[#8B2CF5] shadow-[0_0_10px_rgba(139,44,245,0.9)]",
+      iconBox: isDarkMode
+        ? "border-purple-500/30 bg-purple-500/15"
+        : "border-purple-200 bg-purple-100/80",
+      hoverBorder: isDarkMode
+        ? "hover:border-purple-500/50 hover:shadow-[0_6px_22px_rgba(139,44,245,0.18)]"
+        : "hover:border-purple-400 hover:shadow-[0_6px_20px_rgba(139,44,245,0.12)]",
+    },
+    {
+      label: "สินค้า",
+      value: totalProducts.toLocaleString(),
+      unit: "รายการ",
+      icon: Package,
+      accent: isDarkMode ? "text-violet-400" : "text-violet-600",
+      topBar: "bg-violet-500 shadow-[0_0_10px_rgba(139,92,246,0.9)]",
+      iconBox: isDarkMode
+        ? "border-violet-500/30 bg-violet-500/15"
+        : "border-violet-200 bg-violet-100/80",
+      hoverBorder: isDarkMode
+        ? "hover:border-violet-500/50 hover:shadow-[0_6px_22px_rgba(139,92,246,0.18)]"
+        : "hover:border-violet-400 hover:shadow-[0_6px_20px_rgba(139,92,246,0.12)]",
+    },
+    {
+      label: "คลังสินค้า",
+      value: totalStock.toLocaleString(),
+      unit: "ชิ้น",
+      icon: Archive,
+      accent: isDarkMode ? "text-purple-300" : "text-purple-700",
+      topBar: "bg-purple-500 shadow-[0_0_10px_rgba(168,85,247,0.9)]",
+      iconBox: isDarkMode
+        ? "border-purple-400/30 bg-purple-500/15"
+        : "border-purple-200 bg-purple-100/80",
+      hoverBorder: isDarkMode
+        ? "hover:border-purple-400/50 hover:shadow-[0_6px_22px_rgba(168,85,247,0.18)]"
+        : "hover:border-purple-400 hover:shadow-[0_6px_20px_rgba(168,85,247,0.12)]",
+    },
+    {
+      label: "ขายแล้ว",
+      value: totalSold.toLocaleString(),
+      unit: "ชิ้น",
+      icon: BadgeCheck,
+      accent: isDarkMode ? "text-fuchsia-400" : "text-fuchsia-600",
+      topBar: "bg-gradient-to-r from-[#8B2CF5] to-fuchsia-500 shadow-[0_0_10px_rgba(192,38,211,0.9)]",
+      iconBox: isDarkMode
+        ? "border-fuchsia-500/30 bg-purple-500/15"
+        : "border-fuchsia-200 bg-purple-100/80",
+      hoverBorder: isDarkMode
+        ? "hover:border-fuchsia-500/50 hover:shadow-[0_6px_22px_rgba(192,38,211,0.18)]"
+        : "hover:border-fuchsia-400 hover:shadow-[0_6px_20px_rgba(192,38,211,0.12)]",
+    },
   ];
 
   const navItems = [
     { id: "home", label: "หน้าแรก", href: "#", icon: Home },
-    { id: "products", label: "สินค้าทั้งหมด", href: "#products", icon: LayoutGrid },
+    { id: "link-id", label: "เชื่อมไอดี", href: "#link-id", icon: Link2 },
     { id: "topup", label: "เติมเงิน", href: "#topup", icon: Wallet },
     { id: "history", label: "ประวัติสั่งซื้อ", href: "#history", icon: ReceiptText },
     { id: "warranty", label: "ประกันไอดี", href: "#warranty", icon: ShieldCheck },
   ];
+
+  const handleNavClick = (e: React.MouseEvent<HTMLAnchorElement>, id: string) => {
+    if (id === "warranty") {
+      e.preventDefault();
+      setShowWarrantyModal(true);
+      setMobileMenuOpen(false);
+      return;
+    }
+    setActiveNav(id);
+    setMobileMenuOpen(false);
+  };
 
   return (
     <div
@@ -1322,7 +1383,6 @@ export default function HomePage() {
         isDarkMode ? "bg-[#08070C] text-slate-100" : "bg-[#F6F5FA] text-slate-900"
       }`}
     >
-      {/* สไตล์ View Transition + Marquee + Light Sheen Sweep + Scrollbar */}
       <style jsx global>{`
         ::view-transition-old(root),
         ::view-transition-new(root) {
@@ -1432,13 +1492,9 @@ export default function HomePage() {
         }
       `}</style>
 
-      {/* ระบบหิมะตกทั่วจอ + กองหิมะขอบล่างหน้าจอ (เปิด/ปิดได้) */}
       <InteractiveSnowSystem enabled={isSnowEnabled} isDarkMode={isDarkMode} />
-
-      {/* พื้นหลังแบบประหยัดสเปก */}
       <LightweightBackground isDarkMode={isDarkMode} />
 
-      {/* เส้นแถบสีม่วงด้านบนสุด */}
       <div className="relative z-10 h-1 w-full bg-gradient-to-r from-violet-600 via-purple-500 to-fuchsia-600" />
 
       {/* Floating Pill Navbar */}
@@ -1467,12 +1523,12 @@ export default function HomePage() {
             <nav className="hidden items-center gap-1 lg:flex">
               {navItems.map((item) => {
                 const Icon = item.icon;
-                const isActive = activeNav === item.id;
+                const isActive = activeNav === item.id && item.id !== "warranty";
                 return (
                   <a
                     key={item.id}
                     href={item.href}
-                    onClick={() => setActiveNav(item.id)}
+                    onClick={(e) => handleNavClick(e, item.id)}
                     className={`relative flex items-center gap-2 rounded-xl px-3.5 py-2 text-sm font-medium ${
                       isActive
                         ? isDarkMode
@@ -1496,7 +1552,6 @@ export default function HomePage() {
           </div>
 
           <div className="hidden items-center gap-2 sm:flex">
-            {/* ปุ่มเปิด/ปิดเอฟเฟกต์หิมะ */}
             <button
               onClick={() => setIsSnowEnabled((prev) => !prev)}
               title={isSnowEnabled ? "ปิดเอฟเฟกต์หิมะ" : "เปิดเอฟเฟกต์หิมะ"}
@@ -1514,7 +1569,6 @@ export default function HomePage() {
               <span className="hidden xl:inline">{isSnowEnabled ? "หิมะ: เปิด" : "หิมะ: ปิด"}</span>
             </button>
 
-            {/* ปุ่มสลับโหมด สว่าง/มืด */}
             <button
               onClick={handleThemeToggle}
               title={isDarkMode ? "เปลี่ยนเป็นโหมดสว่าง" : "เปลี่ยนเป็นโหมดมืด"}
@@ -1539,7 +1593,8 @@ export default function HomePage() {
             </button>
 
             <button
-              className={`rounded-xl border px-4 py-2 text-sm font-semibold ${
+              onClick={() => setShowRegisterModal(true)}
+              className={`rounded-xl border px-4 py-2 text-sm font-semibold transition active:scale-95 ${
                 isDarkMode
                   ? "border-white/10 bg-[#1A1921] text-white hover:border-purple-500/40 hover:bg-[#23222C]"
                   : "border-slate-200 bg-white text-slate-800 hover:border-purple-400 hover:bg-purple-50"
@@ -1548,14 +1603,16 @@ export default function HomePage() {
               สมัครสมาชิก
             </button>
 
-            <button className="flex items-center gap-2 rounded-xl bg-[#8B2CF5] px-4 py-2 text-sm font-semibold text-white shadow-md shadow-purple-600/25 hover:bg-[#7A1FE2]">
+            <button
+              onClick={() => setShowLoginModal(true)}
+              className="flex items-center gap-2 rounded-xl bg-[#8B2CF5] px-4 py-2 text-sm font-semibold text-white shadow-md shadow-purple-600/25 transition hover:bg-[#7A1FE2] active:scale-95"
+            >
               <LogIn className="h-4 w-4" />
               <span>เข้าสู่ระบบ</span>
             </button>
           </div>
 
           <div className="flex items-center gap-1.5 lg:hidden">
-            {/* ปุ่มเปิด/ปิดหิมะบนมือถือ */}
             <button
               onClick={() => setIsSnowEnabled((prev) => !prev)}
               title={isSnowEnabled ? "ปิดหิมะ" : "เปิดหิมะ"}
@@ -1605,15 +1662,12 @@ export default function HomePage() {
             <div className="flex flex-col gap-1">
               {navItems.map((item) => {
                 const Icon = item.icon;
-                const isActive = activeNav === item.id;
+                const isActive = activeNav === item.id && item.id !== "warranty";
                 return (
                   <a
                     key={item.id}
                     href={item.href}
-                    onClick={() => {
-                      setActiveNav(item.id);
-                      setMobileMenuOpen(false);
-                    }}
+                    onClick={(e) => handleNavClick(e, item.id)}
                     className={`flex items-center gap-3 rounded-xl px-4 py-2.5 text-sm font-medium ${
                       isActive
                         ? isDarkMode
@@ -1632,13 +1686,23 @@ export default function HomePage() {
             </div>
             <div className={`mt-4 grid grid-cols-2 gap-2 border-t pt-4 ${isDarkMode ? "border-white/10" : "border-slate-100"}`}>
               <button
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  setShowRegisterModal(true);
+                }}
                 className={`rounded-xl border py-2.5 text-sm font-semibold ${
                   isDarkMode ? "border-white/10 bg-[#1A1921] text-white" : "border-slate-200 bg-slate-50 text-slate-800"
                 }`}
               >
                 สมัครสมาชิก
               </button>
-              <button className="flex items-center justify-center gap-2 rounded-xl bg-[#8B2CF5] py-2.5 text-sm font-semibold text-white">
+              <button
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  setShowLoginModal(true);
+                }}
+                className="flex items-center justify-center gap-2 rounded-xl bg-[#8B2CF5] py-2.5 text-sm font-semibold text-white"
+              >
                 <LogIn className="h-4 w-4" />
                 <span>เข้าสู่ระบบ</span>
               </button>
@@ -1647,10 +1711,9 @@ export default function HomePage() {
         )}
       </header>
 
-      {/* แถบประกาศเลื่อนแบบ Marquee */}
       <AnnouncementMarquee isDarkMode={isDarkMode} isSnowEnabled={isSnowEnabled} />
 
-      {/* Compact Hero Section + แถบสถิติ 4 ช่อง */}
+      {/* Compact Hero Section + การ์ดสถิติแยก 4 ใบคุมโทนม่วง */}
       <section
         className={`relative z-10 overflow-hidden border-b pt-8 pb-10 ${
           isDarkMode ? "border-white/5" : "border-slate-200/70"
@@ -1685,7 +1748,6 @@ export default function HomePage() {
               ส่งรหัสอัตโนมัติทันทีหลังชำระเงิน ปลอดภัย 100%
             </p>
 
-            {/* กลุ่มปุ่ม CTA พร้อมหิมะเกาะด้านบน */}
             <div className="mt-7 flex flex-wrap items-center justify-center gap-3">
               <div className="relative">
                 <MeltableSnowCap
@@ -1726,53 +1788,70 @@ export default function HomePage() {
             </div>
           </div>
 
-          {/* แถบสถิติ 4 ช่อง */}
-          <div className="relative mx-auto mt-9 max-w-4xl">
-            <MeltableSnowCap
-              enabled={isSnowEnabled}
-              isDarkMode={isDarkMode}
-              height={10}
-              insetClass="left-5 right-5 -top-[8px]"
-              meltRadius={50}
-            />
-            <div
-              className={`rounded-2xl border px-2 py-5 ${
-                isDarkMode
-                  ? "border-white/10 bg-[#100F16] shadow-lg"
-                  : "border-slate-200 bg-white shadow-md shadow-purple-900/5"
-              }`}
-            >
-              <div
-                className={`grid grid-cols-2 divide-y sm:grid-cols-4 sm:divide-x sm:divide-y-0 ${
-                  isDarkMode ? "divide-white/10" : "divide-slate-200"
-                }`}
-              >
-                {stats.map((stat, idx) => {
-                  const Icon = stat.icon;
-                  return (
-                    <div
-                      key={idx}
-                      className="flex flex-col items-center justify-center px-4 py-2 sm:py-1"
-                    >
-                      <span className={`text-2xl font-extrabold tracking-tight sm:text-3xl ${isDarkMode ? "text-white" : "text-slate-900"}`}>
+          <div className="mx-auto mt-9 grid max-w-5xl grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
+            {stats.map((stat, idx) => {
+              const Icon = stat.icon;
+              return (
+                <div key={idx} className="relative">
+                  <MeltableSnowCap
+                    enabled={isSnowEnabled}
+                    isDarkMode={isDarkMode}
+                    height={8}
+                    insetClass="left-3 right-3 -top-[6px]"
+                    meltRadius={38}
+                  />
+                  <div
+                    className={`group relative flex items-center justify-between rounded-2xl border px-4 py-3.5 text-left transition-transform duration-200 hover:-translate-y-0.5 ${
+                      isDarkMode
+                        ? "border-white/10 bg-gradient-to-br from-[#121119] to-[#0D0C12]"
+                        : "border-slate-200/90 bg-white shadow-sm"
+                    } ${stat.hoverBorder}`}
+                  >
+                    <span
+                      className={`absolute top-0 left-5 h-[2.5px] w-8 rounded-b-full transition-all duration-200 group-hover:w-12 ${stat.topBar}`}
+                    />
+
+                    <div className="flex items-center gap-2.5">
+                      <div
+                        className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border transition-transform duration-200 group-hover:scale-105 ${stat.iconBox}`}
+                      >
+                        <Icon className={`h-4 w-4 ${stat.accent}`} />
+                      </div>
+                      <span
+                        className={`text-xs font-semibold sm:text-sm ${
+                          isDarkMode ? "text-slate-300" : "text-slate-600"
+                        }`}
+                      >
+                        {stat.label}
+                      </span>
+                    </div>
+
+                    <div className="flex items-baseline gap-1.5">
+                      <span
+                        className={`text-xl font-extrabold tracking-tight sm:text-2xl ${
+                          isDarkMode ? "text-white" : "text-slate-900"
+                        }`}
+                      >
                         {stat.value}
                       </span>
-                      <div className={`mt-1 flex items-center gap-1.5 text-xs font-medium ${isDarkMode ? "text-slate-400" : "text-slate-500"}`}>
-                        <Icon className={`h-3.5 w-3.5 ${stat.accent}`} />
-                        <span>{stat.label}</span>
-                      </div>
+                      <span
+                        className={`text-xs font-medium ${
+                          isDarkMode ? "text-slate-500" : "text-slate-400"
+                        }`}
+                      >
+                        {stat.unit}
+                      </span>
                     </div>
-                  );
-                })}
-              </div>
-            </div>
+                  </div>
+                </div>
+              );
+            })}
           </div>
         </div>
       </section>
 
       {/* Main Content */}
       <main id="products" className="relative z-10 mx-auto max-w-7xl px-4 pt-8 pb-24 sm:px-6">
-        {/* กล่องเลือกตัวละคร */}
         <div className="relative">
           <MeltableSnowCap
             enabled={isSnowEnabled}
@@ -1911,7 +1990,6 @@ export default function HomePage() {
           </section>
         </div>
 
-        {/* แถบหมวดหมู่ + ตัวเรียงราคา (ต่ำไปสูง / สูงไปต่ำ) + ช่องค้นหา */}
         <div
           ref={productsTopRef}
           className="mt-6 flex flex-col justify-between gap-3 lg:flex-row lg:items-center"
@@ -1980,7 +2058,6 @@ export default function HomePage() {
           </div>
         </div>
 
-        {/* รายการสินค้าแบบแถวแนวนอน */}
         {sortedProducts.length === 0 ? (
           <div
             className={`mt-6 rounded-2xl border py-12 text-center ${
@@ -2021,7 +2098,6 @@ export default function HomePage() {
                         : "border-slate-200 bg-white shadow-sm hover:z-20 hover:translate-x-1 hover:border-purple-400 hover:shadow-[0_10px_24px_rgba(139,44,245,0.12)]"
                     }`}
                   >
-                    {/* หิมะเกาะด้านบนการ์ดสินค้า */}
                     <MeltableSnowCap
                       enabled={isSnowEnabled}
                       isDarkMode={isDarkMode}
@@ -2030,7 +2106,6 @@ export default function HomePage() {
                       meltRadius={52}
                     />
 
-                    {/* แสงปาดทั้งการ์ดสินค้าเป็นช่วงๆ + แสงเรืองด้านซ้าย */}
                     <div className="pointer-events-none absolute inset-0 overflow-hidden rounded-2xl">
                       {!isSold && (
                         <>
@@ -2046,7 +2121,6 @@ export default function HomePage() {
                     </div>
 
                     <div className="relative z-10 flex flex-col gap-4 sm:flex-row sm:items-center">
-                      {/* รหัสไอดี + ป้ายโล่เลเวลสีเหลืองพร้อมแสงปาด */}
                       <div
                         className={`flex items-center gap-3 sm:w-28 sm:flex-col sm:items-center sm:justify-center sm:gap-1.5 sm:border-r sm:pr-4 ${
                           isDarkMode ? "sm:border-white/10" : "sm:border-slate-200"
@@ -2069,7 +2143,6 @@ export default function HomePage() {
                         />
                       </div>
 
-                      {/* กรอบตัวละครพร้อมแสงปาด */}
                       <div className="flex flex-wrap items-center gap-2.5">
                         {product.characters.map((charName, idx) => {
                           const charData = RANGER_CHARACTERS.find((c) => c.name === charName);
@@ -2136,7 +2209,6 @@ export default function HomePage() {
                         })}
                       </div>
 
-                      {/* รายละเอียดสินค้า */}
                       <div className="min-w-0 flex-1 lg:pl-2">
                         <div className="flex flex-wrap items-center gap-2">
                           <span
@@ -2205,7 +2277,6 @@ export default function HomePage() {
                       </div>
                     </div>
 
-                    {/* ราคาและปุ่มสั่งซื้อ */}
                     <div
                       className={`relative z-10 flex items-center justify-between gap-5 border-t pt-3 lg:justify-end lg:border-t-0 lg:pt-0 ${
                         isDarkMode ? "border-white/10" : "border-slate-100"
@@ -2266,7 +2337,6 @@ export default function HomePage() {
               })}
             </div>
 
-            {/* แถบเปลี่ยนหน้า */}
             {totalPages > 1 && (
               <div
                 className={`mt-7 flex flex-col items-center justify-between gap-3 rounded-2xl border px-4 py-3.5 sm:flex-row ${
@@ -2349,10 +2419,8 @@ export default function HomePage() {
         )}
       </main>
 
-      {/* กล่องแจ้งเตือนสั่งซื้อล่าสุดเรียลไทม์มุมซ้ายล่าง */}
       <LiveRecentPurchasesWidget isDarkMode={isDarkMode} isSnowEnabled={isSnowEnabled} />
 
-      {/* Footer */}
       <footer
         className={`relative z-10 border-t py-8 text-center text-xs ${
           isDarkMode ? "border-white/5 bg-[#060509] text-slate-500" : "border-slate-200 bg-white text-slate-500"
@@ -2360,6 +2428,35 @@ export default function HomePage() {
       >
         <p>© 2026 RANGER STORE — ระบบร้านค้าขายไอดีเกมอัตโนมัติ</p>
       </footer>
+
+      {/* Modal เข้าสู่ระบบ (LoginModal) */}
+      <LoginModal
+        isOpen={showLoginModal}
+        onClose={() => setShowLoginModal(false)}
+        onSwitchToRegister={() => {
+          setShowLoginModal(false);
+          setShowRegisterModal(true);
+        }}
+        isDarkMode={isDarkMode}
+      />
+
+      {/* Modal สมัครสมาชิก (RegisterModal) */}
+      <RegisterModal
+        isOpen={showRegisterModal}
+        onClose={() => setShowRegisterModal(false)}
+        onSwitchToLogin={() => {
+          setShowRegisterModal(false);
+          setShowLoginModal(true);
+        }}
+        isDarkMode={isDarkMode}
+      />
+
+      {/* Modal ประกันไอดี (WarrantyModal) */}
+      <WarrantyModal
+        isOpen={showWarrantyModal}
+        onClose={() => setShowWarrantyModal(false)}
+        isDarkMode={isDarkMode}
+      />
 
       {/* Modal ยืนยันการสั่งซื้อ */}
       <AnimatePresence>
@@ -2495,8 +2592,8 @@ export default function HomePage() {
                 </button>
                 <button
                   onClick={() => {
-                    alert("กรุณาเข้าสู่ระบบและเติมเครดิตก่อนสั่งซื้อ (ขั้นตอนต่อไปเราจะเชื่อม MySQL ครับ)");
                     setSelectedProduct(null);
+                    setShowLoginModal(true);
                   }}
                   className="w-1/2 rounded-xl bg-[#8B2CF5] py-2.5 text-sm font-semibold text-white hover:bg-[#7A1FE2]"
                 >
