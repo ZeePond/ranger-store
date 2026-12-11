@@ -18,6 +18,7 @@ import {
   ShieldCheck,
   Sun,
   Moon,
+  Snowflake,
   MessageCircle,
   LogIn,
   Menu,
@@ -329,13 +330,15 @@ const CATEGORIES = ["ทั้งหมด", "ไอดีเทพ / ฟูล�
 
 type SortOption = "default" | "price-asc" | "price-desc";
 
-// กองหิมะเกาะบนกล่อง (โหมดประหยัดสเปก 1x DPR ไม่ใช้ shadowBlur)
+// กองหิมะเกาะบนกล่อง (ทำงานเฉพาะตอนเมาส์เคลื่อนผ่านเท่านั้น ตอนปกติกินทรัพยากร 0%)
 function MeltableSnowCap({
+  enabled,
   isDarkMode,
-  height = 11,
+  height = 10,
   insetClass = "left-4 right-4 -top-[8px]",
   meltRadius = 46,
 }: {
+  enabled: boolean;
   isDarkMode: boolean;
   height?: number;
   insetClass?: string;
@@ -344,21 +347,104 @@ function MeltableSnowCap({
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
   useEffect(() => {
+    if (!enabled) return;
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
-    let animId: number;
+    let animId: number | null = null;
     let width = 0;
     const canvasH = height + 6;
     let cols = 0;
     let currentHeights = new Float32Array(0);
     let targetHeights = new Float32Array(0);
     let cooldowns = new Float32Array(0);
-    let isDirty = true;
-    let mouseX = -9999;
-    let mouseY = -9999;
+    let pendingClientX = -9999;
+    let pendingClientY = -9999;
+    let hasNewMousePos = false;
+
+    const draw = () => {
+      if (width <= 0 || cols <= 1) return;
+      ctx.clearRect(0, 0, width, canvasH);
+      const step = width / (cols - 1);
+      const baseY = height + 2;
+
+      ctx.beginPath();
+      ctx.moveTo(0, baseY);
+
+      for (let i = 0; i < cols; i++) {
+        const x = i * step;
+        const y = baseY - currentHeights[i];
+        if (i === 0) {
+          ctx.lineTo(x, y);
+        } else {
+          const prevX = (i - 1) * step;
+          const prevY = baseY - currentHeights[i - 1];
+          ctx.quadraticCurveTo(prevX, prevY, (prevX + x) / 2, (prevY + y) / 2);
+        }
+      }
+
+      ctx.lineTo(width, baseY - currentHeights[cols - 1]);
+      ctx.lineTo(width, baseY + 3);
+      ctx.lineTo(0, baseY + 3);
+      ctx.closePath();
+
+      ctx.fillStyle = isDarkMode ? "rgba(248, 250, 252, 0.94)" : "rgba(255, 255, 255, 0.98)";
+      ctx.fill();
+    };
+
+    const tick = () => {
+      let needsMoreFrames = false;
+
+      if (width > 0 && cols > 1) {
+        const step = width / (cols - 1);
+        let localX = -9999;
+        let isNearY = false;
+
+        if (hasNewMousePos) {
+          const rect = canvas.getBoundingClientRect();
+          localX = pendingClientX - rect.left;
+          const localY = pendingClientY - rect.top;
+          isNearY = localY >= -24 && localY <= canvasH + 24;
+          hasNewMousePos = false;
+        }
+
+        for (let i = 0; i < cols; i++) {
+          if (isNearY) {
+            const dist = Math.abs(i * step - localX);
+            if (dist < meltRadius) {
+              const factor = 1 - dist / meltRadius;
+              currentHeights[i] = Math.max(0, currentHeights[i] - 1.5 * factor);
+              cooldowns[i] = 130;
+              needsMoreFrames = true;
+            }
+          }
+
+          if (cooldowns[i] > 0) {
+            cooldowns[i] -= 1;
+            needsMoreFrames = true;
+          } else if (currentHeights[i] < targetHeights[i]) {
+            currentHeights[i] = Math.min(targetHeights[i], currentHeights[i] + 0.055);
+            needsMoreFrames = true;
+          }
+        }
+
+        draw();
+      }
+
+      if (needsMoreFrames) {
+        animId = requestAnimationFrame(tick);
+      } else {
+        animId = null;
+      }
+    };
+
+    const startLoop = () => {
+      if (animId === null) {
+        animId = requestAnimationFrame(tick);
+      }
+    };
 
     const init = () => {
       const parent = canvas.parentElement;
@@ -369,7 +455,7 @@ function MeltableSnowCap({
       canvas.width = width;
       canvas.height = canvasH;
 
-      cols = Math.max(12, Math.ceil(width / 10));
+      cols = Math.max(12, Math.ceil(width / 12));
       currentHeights = new Float32Array(cols);
       targetHeights = new Float32Array(cols);
       cooldowns = new Float32Array(cols);
@@ -383,7 +469,7 @@ function MeltableSnowCap({
         targetHeights[i] = h;
         currentHeights[i] = h;
       }
-      isDirty = true;
+      draw();
     };
 
     init();
@@ -391,82 +477,22 @@ function MeltableSnowCap({
     if (canvas.parentElement) resizeObserver.observe(canvas.parentElement);
 
     const handleMouseMove = (e: MouseEvent) => {
-      const rect = canvas.getBoundingClientRect();
-      mouseX = e.clientX - rect.left;
-      mouseY = e.clientY - rect.top;
+      pendingClientX = e.clientX;
+      pendingClientY = e.clientY;
+      hasNewMousePos = true;
+      startLoop();
     };
 
     window.addEventListener("mousemove", handleMouseMove, { passive: true });
 
-    const render = () => {
-      if (width > 0 && cols > 1) {
-        const step = width / (cols - 1);
-        const isMouseNearY = mouseY >= -24 && mouseY <= canvasH + 24;
-
-        for (let i = 0; i < cols; i++) {
-          const x = i * step;
-          if (isMouseNearY) {
-            const dist = Math.abs(x - mouseX);
-            if (dist < meltRadius) {
-              const factor = 1 - dist / meltRadius;
-              const nextH = Math.max(0, currentHeights[i] - 1.4 * factor);
-              if (nextH !== currentHeights[i]) {
-                currentHeights[i] = nextH;
-                isDirty = true;
-              }
-              cooldowns[i] = 140;
-            }
-          }
-
-          if (cooldowns[i] > 0) {
-            cooldowns[i] -= 1;
-          } else if (currentHeights[i] < targetHeights[i]) {
-            currentHeights[i] = Math.min(targetHeights[i], currentHeights[i] + 0.05);
-            isDirty = true;
-          }
-        }
-
-        // วาดใหม่เฉพาะตอนที่หิมะมีการเปลี่ยนแปลงเท่านั้น ประหยัด CPU/GPU สูงสุด
-        if (isDirty) {
-          ctx.clearRect(0, 0, width, canvasH);
-          const baseY = height + 2;
-          ctx.beginPath();
-          ctx.moveTo(0, baseY);
-
-          for (let i = 0; i < cols; i++) {
-            const x = i * step;
-            const y = baseY - currentHeights[i];
-            if (i === 0) {
-              ctx.lineTo(x, y);
-            } else {
-              const prevX = (i - 1) * step;
-              const prevY = baseY - currentHeights[i - 1];
-              ctx.quadraticCurveTo(prevX, prevY, (prevX + x) / 2, (prevY + y) / 2);
-            }
-          }
-
-          ctx.lineTo(width, baseY - currentHeights[cols - 1]);
-          ctx.lineTo(width, baseY + 3);
-          ctx.lineTo(0, baseY + 3);
-          ctx.closePath();
-
-          ctx.fillStyle = isDarkMode ? "rgba(248, 250, 252, 0.94)" : "rgba(255, 255, 255, 0.98)";
-          ctx.fill();
-          isDirty = false;
-        }
-      }
-
-      animId = requestAnimationFrame(render);
-    };
-
-    animId = requestAnimationFrame(render);
-
     return () => {
-      cancelAnimationFrame(animId);
+      if (animId !== null) cancelAnimationFrame(animId);
       resizeObserver.disconnect();
       window.removeEventListener("mousemove", handleMouseMove);
     };
-  }, [isDarkMode, height, meltRadius]);
+  }, [enabled, isDarkMode, height, meltRadius]);
+
+  if (!enabled) return null;
 
   return (
     <canvas
@@ -477,11 +503,18 @@ function MeltableSnowCap({
   );
 }
 
-// ระบบหิมะตกทั่วจอ + กองหิมะขอบล่างหน้าจอ (ปรับจูนให้เบาและกินสเปกน้อยที่สุด)
-function InteractiveSnowSystem({ isDarkMode }: { isDarkMode: boolean }) {
+// ระบบหิมะตกทั่วจอ + กองหิมะขอบล่างหน้าจอ (Batch Draw Call ลื่นสูงสุด 60-120fps)
+function InteractiveSnowSystem({
+  enabled,
+  isDarkMode,
+}: {
+  enabled: boolean;
+  isDarkMode: boolean;
+}) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
   useEffect(() => {
+    if (!enabled) return;
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext("2d");
@@ -501,7 +534,6 @@ function InteractiveSnowSystem({ isDarkMode }: { isDarkMode: boolean }) {
       isCrystal: boolean;
       rotation: number;
       rotSpeed: number;
-      opacity: number;
       meltScale: number;
     }
 
@@ -525,18 +557,17 @@ function InteractiveSnowSystem({ isDarkMode }: { isDarkMode: boolean }) {
         x = Math.random() * width;
       }
 
-      const isCrystal = Math.random() < 0.2;
+      const isCrystal = Math.random() < 0.22;
       return {
         x,
         y: randomY ? Math.random() * height : -12,
-        radius: isCrystal ? 4.5 + Math.random() * 4.5 : 1.4 + Math.random() * 2.4,
-        speedY: 0.5 + Math.random() * 1.1,
+        radius: isCrystal ? 4.5 + Math.random() * 4 : 1.5 + Math.random() * 2.2,
+        speedY: 0.5 + Math.random() * 1.05,
         drift: 0.25 + Math.random() * 0.45,
         phase: Math.random() * Math.PI * 2,
         isCrystal,
         rotation: Math.random() * Math.PI * 2,
         rotSpeed: (Math.random() - 0.5) * 0.018,
-        opacity: isCrystal ? 0.5 + Math.random() * 0.35 : 0.38 + Math.random() * 0.45,
         meltScale: 1,
       };
     };
@@ -547,10 +578,10 @@ function InteractiveSnowSystem({ isDarkMode }: { isDarkMode: boolean }) {
       canvas.width = width;
       canvas.height = height;
 
-      const flakeCount = Math.min(68, Math.max(32, Math.floor(width / 22)));
+      const flakeCount = Math.min(64, Math.max(30, Math.floor(width / 24)));
       flakes = Array.from({ length: flakeCount }, () => createFlake(true));
 
-      bottomCols = Math.max(32, Math.ceil(width / 14));
+      bottomCols = Math.max(30, Math.ceil(width / 16));
       bottomCurrent = new Float32Array(bottomCols);
       bottomTarget = new Float32Array(bottomCols);
       bottomCooldown = new Float32Array(bottomCols);
@@ -582,28 +613,10 @@ function InteractiveSnowSystem({ isDarkMode }: { isDarkMode: boolean }) {
     window.addEventListener("mousemove", handleMouseMove, { passive: true });
     window.addEventListener("mouseleave", handleMouseLeave);
 
-    const drawCrystal = (x: number, y: number, r: number, rot: number, alpha: number) => {
-      ctx.save();
-      ctx.translate(x, y);
-      ctx.rotate(rot);
-      ctx.strokeStyle = isDarkMode
-        ? `rgba(255, 255, 255, ${alpha})`
-        : `rgba(139, 92, 246, ${alpha * 0.65})`;
-      ctx.lineWidth = 1.1;
-
-      for (let i = 0; i < 6; i++) {
-        ctx.rotate(Math.PI / 3);
-        ctx.beginPath();
-        ctx.moveTo(0, 0);
-        ctx.lineTo(0, -r);
-        ctx.stroke();
-      }
-      ctx.restore();
-    };
-
     const render = () => {
       ctx.clearRect(0, 0, width, height);
 
+      // อัปเดตตำแหน่งเกล็ดหิมะทั้งหมด
       for (let i = 0; i < flakes.length; i++) {
         const f = flakes[i];
         f.phase += 0.015;
@@ -621,32 +634,50 @@ function InteractiveSnowSystem({ isDarkMode }: { isDarkMode: boolean }) {
 
         if (f.meltScale <= 0.05 || f.y > height + 12) {
           flakes[i] = createFlake(false);
-          continue;
-        }
-
-        const effectiveR = f.radius * f.meltScale;
-        const effectiveAlpha = f.opacity * f.meltScale;
-
-        if (f.isCrystal) {
-          drawCrystal(f.x, f.y, effectiveR, f.rotation, effectiveAlpha);
-        } else {
-          ctx.beginPath();
-          ctx.arc(f.x, f.y, effectiveR, 0, Math.PI * 2);
-          ctx.fillStyle = isDarkMode
-            ? `rgba(255, 255, 255, ${effectiveAlpha})`
-            : `rgba(168, 85, 247, ${effectiveAlpha * 0.5})`;
-          ctx.fill();
         }
       }
 
+      // 1. วาดละอองหิมะวงกลมทั้งหมดในคำสั่งเดียว (Batch Fill)
+      ctx.fillStyle = isDarkMode ? "rgba(255, 255, 255, 0.72)" : "rgba(168, 85, 247, 0.42)";
+      ctx.beginPath();
+      for (let i = 0; i < flakes.length; i++) {
+        const f = flakes[i];
+        if (!f.isCrystal) {
+          const r = f.radius * f.meltScale;
+          ctx.moveTo(f.x + r, f.y);
+          ctx.arc(f.x, f.y, r, 0, Math.PI * 2);
+        }
+      }
+      ctx.fill();
+
+      // 2. วาดผลึกเกล็ดหิมะ 6 แฉกทั้งหมดในคำสั่งเดียว (Batch Stroke ไม่ใช้ save/restore)
+      ctx.strokeStyle = isDarkMode ? "rgba(255, 255, 255, 0.78)" : "rgba(139, 92, 246, 0.55)";
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      const stepAngle = Math.PI / 3;
+      for (let i = 0; i < flakes.length; i++) {
+        const f = flakes[i];
+        if (f.isCrystal) {
+          const r = f.radius * f.meltScale;
+          for (let s = 0; s < 3; s++) {
+            const ang = f.rotation + s * stepAngle;
+            const dx = Math.cos(ang) * r;
+            const dy = Math.sin(ang) * r;
+            ctx.moveTo(f.x - dx, f.y - dy);
+            ctx.lineTo(f.x + dx, f.y + dy);
+          }
+        }
+      }
+      ctx.stroke();
+
+      // 3. วาดกองหิมะขอบล่างหน้าจอ
       if (bottomCols > 1) {
         const step = width / (bottomCols - 1);
         const nearBottom = mouseY > height - 70;
 
         for (let i = 0; i < bottomCols; i++) {
-          const x = i * step;
           if (nearBottom) {
-            const dist = Math.abs(x - mouseX);
+            const dist = Math.abs(i * step - mouseX);
             if (dist < 70) {
               const factor = 1 - dist / 70;
               bottomCurrent[i] = Math.max(0, bottomCurrent[i] - 1.5 * factor);
@@ -695,7 +726,9 @@ function InteractiveSnowSystem({ isDarkMode }: { isDarkMode: boolean }) {
       window.removeEventListener("mousemove", handleMouseMove);
       window.removeEventListener("mouseleave", handleMouseLeave);
     };
-  }, [isDarkMode]);
+  }, [enabled, isDarkMode]);
+
+  if (!enabled) return null;
 
   return (
     <canvas
@@ -706,11 +739,18 @@ function InteractiveSnowSystem({ isDarkMode }: { isDarkMode: boolean }) {
 }
 
 // แถบประกาศเลื่อนแบบ Marquee
-function AnnouncementMarquee({ isDarkMode }: { isDarkMode: boolean }) {
+function AnnouncementMarquee({
+  isDarkMode,
+  isSnowEnabled,
+}: {
+  isDarkMode: boolean;
+  isSnowEnabled: boolean;
+}) {
   return (
     <div className="relative z-20 mx-auto mt-4 max-w-7xl px-4 sm:px-6">
       <div className="relative">
         <MeltableSnowCap
+          enabled={isSnowEnabled}
           isDarkMode={isDarkMode}
           height={10}
           insetClass="left-4 right-4 -top-[8px]"
@@ -719,8 +759,8 @@ function AnnouncementMarquee({ isDarkMode }: { isDarkMode: boolean }) {
         <div
           className={`group flex items-center overflow-hidden rounded-2xl border ${
             isDarkMode
-              ? "border-white/10 bg-[#100F16]/95 shadow-md shadow-black/40"
-              : "border-slate-200 bg-white/95 shadow-sm"
+              ? "border-white/10 bg-[#100F16] shadow-md shadow-black/40"
+              : "border-slate-200 bg-white shadow-sm"
           }`}
         >
           <div
@@ -810,7 +850,7 @@ function RangerLevelBadge({
 
       <svg
         viewBox="0 0 88 94"
-        className="h-[66px] w-[62px] drop-shadow-[0_3px_6px_rgba(0,0,0,0.45)]"
+        className="h-[66px] w-[62px] drop-shadow-[0_3px_5px_rgba(0,0,0,0.4)]"
       >
         <defs>
           <linearGradient id="rangerGoldShield" x1="0%" y1="0%" x2="0%" y2="100%">
@@ -885,7 +925,7 @@ function RangerLevelBadge({
   );
 }
 
-// พื้นหลังแบบประหยัดสเปก (ไม่ใช้ filter blur หนักๆ เพื่อความลื่นสูงสุด)
+// พื้นหลังแบบประหยัดสเปกสูงสุด
 function LightweightBackground({ isDarkMode }: { isDarkMode: boolean }) {
   return (
     <div className="pointer-events-none fixed inset-0 z-0 overflow-hidden">
@@ -899,7 +939,6 @@ function LightweightBackground({ isDarkMode }: { isDarkMode: boolean }) {
         }}
       />
 
-      {/* แสงเรืองแบบ Radial Gradient (ลื่นกว่า CSS blur หลายเท่า) */}
       <div
         className="absolute -top-40 -left-32 h-[540px] w-[540px] rounded-full"
         style={{
@@ -922,7 +961,13 @@ function LightweightBackground({ isDarkMode }: { isDarkMode: boolean }) {
 }
 
 // กล่องประวัติการซื้อเรียลไทม์มุมซ้ายล่าง
-function LiveRecentPurchasesWidget({ isDarkMode }: { isDarkMode: boolean }) {
+function LiveRecentPurchasesWidget({
+  isDarkMode,
+  isSnowEnabled,
+}: {
+  isDarkMode: boolean;
+  isSnowEnabled: boolean;
+}) {
   const [currentIndex, setCurrentIndex] = useState(0);
   const [isHovered, setIsHovered] = useState(false);
   const [isCollapsed, setIsCollapsed] = useState(false);
@@ -942,13 +987,11 @@ function LiveRecentPurchasesWidget({ isDarkMode }: { isDarkMode: boolean }) {
         onClick={() => setIsDismissed(false)}
         className={`fixed bottom-6 left-4 z-40 flex items-center gap-2 rounded-full border px-4 py-2 text-xs font-semibold shadow-lg transition hover:scale-105 ${
           isDarkMode
-            ? "border-purple-500/30 bg-[#111018]/95 text-purple-300 shadow-black/60 hover:border-purple-400"
-            : "border-purple-300 bg-white/95 text-purple-700 shadow-purple-900/10 hover:border-purple-500"
+            ? "border-purple-500/30 bg-[#111018] text-purple-300 shadow-black/60 hover:border-purple-400"
+            : "border-purple-300 bg-white text-purple-700 shadow-purple-900/10 hover:border-purple-500"
         }`}
       >
-        <span className="relative flex h-2 w-2">
-          <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-400" />
-        </span>
+        <span className="h-2 w-2 rounded-full bg-emerald-400" />
         <History className="h-3.5 w-3.5" />
         <span>สั่งซื้อล่าสุด (10)</span>
       </button>
@@ -965,6 +1008,7 @@ function LiveRecentPurchasesWidget({ isDarkMode }: { isDarkMode: boolean }) {
     >
       <div className="relative">
         <MeltableSnowCap
+          enabled={isSnowEnabled}
           isDarkMode={isDarkMode}
           height={9}
           insetClass="left-3 right-3 -top-[7px]"
@@ -974,11 +1018,11 @@ function LiveRecentPurchasesWidget({ isDarkMode }: { isDarkMode: boolean }) {
           className={`relative overflow-hidden rounded-2xl border ${
             isDarkMode
               ? isHovered
-                ? "border-purple-500/60 bg-[#0E0D14]/95 shadow-[0_8px_28px_rgba(139,44,245,0.22)]"
-                : "border-white/10 bg-[#0E0D14]/95 shadow-[0_10px_30px_rgba(0,0,0,0.8)]"
+                ? "border-purple-500/60 bg-[#0E0D14] shadow-[0_8px_24px_rgba(139,44,245,0.2)]"
+                : "border-white/10 bg-[#0E0D14] shadow-[0_8px_24px_rgba(0,0,0,0.75)]"
               : isHovered
-              ? "border-purple-400 bg-white/95 shadow-[0_10px_24px_rgba(139,44,245,0.16)]"
-              : "border-slate-200 bg-white/95 shadow-[0_8px_24px_rgba(15,23,42,0.1)]"
+              ? "border-purple-400 bg-white shadow-[0_10px_24px_rgba(139,44,245,0.16)]"
+              : "border-slate-200 bg-white shadow-[0_8px_20px_rgba(15,23,42,0.1)]"
           }`}
         >
           <div
@@ -1033,7 +1077,7 @@ function LiveRecentPurchasesWidget({ isDarkMode }: { isDarkMode: boolean }) {
                   {RECENT_PURCHASES.map((order, idx) => (
                     <div
                       key={order.id}
-                      className={`group/item flex items-center justify-between gap-2.5 rounded-xl px-2 py-2 transition ${
+                      className={`flex items-center justify-between gap-2.5 rounded-xl px-2 py-2 ${
                         isDarkMode ? "hover:bg-purple-500/10" : "hover:bg-purple-50"
                       }`}
                     >
@@ -1086,10 +1130,10 @@ function LiveRecentPurchasesWidget({ isDarkMode }: { isDarkMode: boolean }) {
                   <AnimatePresence mode="wait">
                     <motion.div
                       key={currentOrder.id}
-                      initial={{ opacity: 0, y: 8 }}
+                      initial={{ opacity: 0, y: 6 }}
                       animate={{ opacity: 1, y: 0 }}
-                      exit={{ opacity: 0, y: -8 }}
-                      transition={{ duration: 0.22 }}
+                      exit={{ opacity: 0, y: -6 }}
+                      transition={{ duration: 0.18 }}
                       className="flex items-center justify-between gap-3"
                     >
                       <div className="flex min-w-0 items-center gap-3">
@@ -1144,6 +1188,7 @@ function LiveRecentPurchasesWidget({ isDarkMode }: { isDarkMode: boolean }) {
 
 export default function HomePage() {
   const [isDarkMode, setIsDarkMode] = useState(true);
+  const [isSnowEnabled, setIsSnowEnabled] = useState(true);
   const [activeNav, setActiveNav] = useState("home");
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [selectedCategory, setSelectedCategory] = useState("ทั้งหมด");
@@ -1190,8 +1235,8 @@ export default function HomePage() {
           ],
         },
         {
-          duration: 460,
-          easing: "cubic-bezier(0.25, 1, 0.5, 1)",
+          duration: 420,
+          easing: "cubic-bezier(0.22, 1, 0.36, 1)",
           pseudoElement: "::view-transition-new(root)",
         }
       );
@@ -1302,7 +1347,6 @@ export default function HomePage() {
 
         .animate-marquee {
           animation: marquee-scroll 26s linear infinite;
-          will-change: transform;
         }
 
         @keyframes sheen-sweep {
@@ -1388,8 +1432,8 @@ export default function HomePage() {
         }
       `}</style>
 
-      {/* ระบบหิมะตกทั่วจอ + กองหิมะขอบล่างหน้าจอ (โหมดประหยัดสเปก) */}
-      <InteractiveSnowSystem isDarkMode={isDarkMode} />
+      {/* ระบบหิมะตกทั่วจอ + กองหิมะขอบล่างหน้าจอ (เปิด/ปิดได้) */}
+      <InteractiveSnowSystem enabled={isSnowEnabled} isDarkMode={isDarkMode} />
 
       {/* พื้นหลังแบบประหยัดสเปก */}
       <LightweightBackground isDarkMode={isDarkMode} />
@@ -1397,13 +1441,13 @@ export default function HomePage() {
       {/* เส้นแถบสีม่วงด้านบนสุด */}
       <div className="relative z-10 h-1 w-full bg-gradient-to-r from-violet-600 via-purple-500 to-fuchsia-600" />
 
-      {/* Floating Pill Navbar (ลดความเบลอให้ใสและลื่นขึ้น) */}
+      {/* Floating Pill Navbar */}
       <header className="sticky top-3 z-40 px-4 sm:px-6">
         <div
-          className={`mx-auto flex max-w-7xl items-center justify-between rounded-2xl border px-4 py-2.5 backdrop-blur-sm ${
+          className={`mx-auto flex max-w-7xl items-center justify-between rounded-2xl border px-4 py-2.5 ${
             isDarkMode
-              ? "border-white/10 bg-[#111015]/95 shadow-lg shadow-black/40"
-              : "border-slate-200 bg-white/95 shadow-md shadow-purple-900/5"
+              ? "border-white/10 bg-[#111015] shadow-lg shadow-black/40"
+              : "border-slate-200 bg-white shadow-md shadow-purple-900/5"
           }`}
         >
           <div className="flex items-center gap-6">
@@ -1452,6 +1496,25 @@ export default function HomePage() {
           </div>
 
           <div className="hidden items-center gap-2 sm:flex">
+            {/* ปุ่มเปิด/ปิดเอฟเฟกต์หิมะ */}
+            <button
+              onClick={() => setIsSnowEnabled((prev) => !prev)}
+              title={isSnowEnabled ? "ปิดเอฟเฟกต์หิมะ" : "เปิดเอฟเฟกต์หิมะ"}
+              className={`flex h-10 items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition-transform active:scale-95 ${
+                isSnowEnabled
+                  ? isDarkMode
+                    ? "border-sky-400/40 bg-sky-500/15 text-sky-300 hover:bg-sky-500/25"
+                    : "border-sky-300 bg-sky-50 text-sky-700 hover:bg-sky-100"
+                  : isDarkMode
+                  ? "border-white/10 bg-[#18171E] text-slate-400 hover:border-white/20 hover:text-slate-200"
+                  : "border-slate-200 bg-slate-50 text-slate-500 hover:border-slate-300 hover:text-slate-700"
+              }`}
+            >
+              <Snowflake className={`h-4 w-4 ${isSnowEnabled ? "text-sky-400" : "opacity-50"}`} />
+              <span className="hidden xl:inline">{isSnowEnabled ? "หิมะ: เปิด" : "หิมะ: ปิด"}</span>
+            </button>
+
+            {/* ปุ่มสลับโหมด สว่าง/มืด */}
             <button
               onClick={handleThemeToggle}
               title={isDarkMode ? "เปลี่ยนเป็นโหมดสว่าง" : "เปลี่ยนเป็นโหมดมืด"}
@@ -1491,7 +1554,24 @@ export default function HomePage() {
             </button>
           </div>
 
-          <div className="flex items-center gap-2 lg:hidden">
+          <div className="flex items-center gap-1.5 lg:hidden">
+            {/* ปุ่มเปิด/ปิดหิมะบนมือถือ */}
+            <button
+              onClick={() => setIsSnowEnabled((prev) => !prev)}
+              title={isSnowEnabled ? "ปิดหิมะ" : "เปิดหิมะ"}
+              className={`flex h-10 w-10 items-center justify-center rounded-xl border sm:hidden ${
+                isSnowEnabled
+                  ? isDarkMode
+                    ? "border-sky-400/40 bg-sky-500/15 text-sky-300"
+                    : "border-sky-300 bg-sky-50 text-sky-700"
+                  : isDarkMode
+                  ? "border-white/10 bg-[#18171E] text-slate-500"
+                  : "border-slate-200 bg-white text-slate-400"
+              }`}
+            >
+              <Snowflake className="h-4 w-4" />
+            </button>
+
             <button
               onClick={handleThemeToggle}
               className={`flex h-10 w-10 items-center justify-center rounded-xl border sm:hidden ${
@@ -1568,7 +1648,7 @@ export default function HomePage() {
       </header>
 
       {/* แถบประกาศเลื่อนแบบ Marquee */}
-      <AnnouncementMarquee isDarkMode={isDarkMode} />
+      <AnnouncementMarquee isDarkMode={isDarkMode} isSnowEnabled={isSnowEnabled} />
 
       {/* Compact Hero Section + แถบสถิติ 4 ช่อง */}
       <section
@@ -1609,6 +1689,7 @@ export default function HomePage() {
             <div className="mt-7 flex flex-wrap items-center justify-center gap-3">
               <div className="relative">
                 <MeltableSnowCap
+                  enabled={isSnowEnabled}
                   isDarkMode={isDarkMode}
                   height={9}
                   insetClass="left-2.5 right-2.5 -top-[7px]"
@@ -1625,6 +1706,7 @@ export default function HomePage() {
 
               <div className="relative">
                 <MeltableSnowCap
+                  enabled={isSnowEnabled}
                   isDarkMode={isDarkMode}
                   height={9}
                   insetClass="left-2.5 right-2.5 -top-[7px]"
@@ -1647,6 +1729,7 @@ export default function HomePage() {
           {/* แถบสถิติ 4 ช่อง */}
           <div className="relative mx-auto mt-9 max-w-4xl">
             <MeltableSnowCap
+              enabled={isSnowEnabled}
               isDarkMode={isDarkMode}
               height={10}
               insetClass="left-5 right-5 -top-[8px]"
@@ -1655,7 +1738,7 @@ export default function HomePage() {
             <div
               className={`rounded-2xl border px-2 py-5 ${
                 isDarkMode
-                  ? "border-white/10 bg-[#100F16]/95 shadow-lg"
+                  ? "border-white/10 bg-[#100F16] shadow-lg"
                   : "border-slate-200 bg-white shadow-md shadow-purple-900/5"
               }`}
             >
@@ -1692,6 +1775,7 @@ export default function HomePage() {
         {/* กล่องเลือกตัวละคร */}
         <div className="relative">
           <MeltableSnowCap
+            enabled={isSnowEnabled}
             isDarkMode={isDarkMode}
             height={12}
             insetClass="left-5 right-5 -top-[9px]"
@@ -1939,6 +2023,7 @@ export default function HomePage() {
                   >
                     {/* หิมะเกาะด้านบนการ์ดสินค้า */}
                     <MeltableSnowCap
+                      enabled={isSnowEnabled}
                       isDarkMode={isDarkMode}
                       height={10}
                       insetClass="left-4 right-4 -top-[8px]"
@@ -2265,7 +2350,7 @@ export default function HomePage() {
       </main>
 
       {/* กล่องแจ้งเตือนสั่งซื้อล่าสุดเรียลไทม์มุมซ้ายล่าง */}
-      <LiveRecentPurchasesWidget isDarkMode={isDarkMode} />
+      <LiveRecentPurchasesWidget isDarkMode={isDarkMode} isSnowEnabled={isSnowEnabled} />
 
       {/* Footer */}
       <footer
@@ -2283,14 +2368,14 @@ export default function HomePage() {
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            transition={{ duration: 0.18 }}
+            transition={{ duration: 0.16 }}
             className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"
           >
             <motion.div
               initial={{ opacity: 0, scale: 0.94, y: 10 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.94, y: 10 }}
-              transition={{ duration: 0.2 }}
+              transition={{ duration: 0.18 }}
               className={`w-full max-w-md rounded-2xl border p-6 shadow-2xl ${
                 isDarkMode
                   ? "border-purple-500/30 bg-[#13121A] shadow-purple-900/40"
