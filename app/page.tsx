@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useRef } from "react";
+import { flushSync } from "react-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   Sparkles,
@@ -49,35 +50,35 @@ const RANGER_CHARACTERS = [
     name: "Priest KSM",
     shortName: "Priest KSM",
     image: "https://m1r.ai/RoMD.png",
-    aura: "from-amber-500/25 to-transparent",
+    aura: "from-amber-500/20 to-transparent",
   },
   {
     id: "all-might",
     name: "No.1 Hero All Might",
     shortName: "All Might",
     image: "https://m1r.ai/5v2wv.png",
-    aura: "from-yellow-500/25 to-transparent",
+    aura: "from-yellow-500/20 to-transparent",
   },
   {
     id: "shoto",
     name: "Shoto",
     shortName: "Shoto",
     image: "https://m1r.ai/0oBTu.png",
-    aura: "from-sky-500/25 to-transparent",
+    aura: "from-sky-500/20 to-transparent",
   },
   {
     id: "katsuki",
     name: "UA High 1-A Katsuki",
     shortName: "Katsuki",
     image: "https://m1r.ai/f3Ywh.png",
-    aura: "from-orange-500/25 to-transparent",
+    aura: "from-orange-500/20 to-transparent",
   },
   {
     id: "izuku",
     name: "UA High 1-A Izuku",
     shortName: "Izuku",
     image: "https://m1r.ai/64cyF.png",
-    aura: "from-emerald-500/25 to-transparent",
+    aura: "from-emerald-500/20 to-transparent",
   },
 ];
 
@@ -328,11 +329,11 @@ const CATEGORIES = ["ทั้งหมด", "ไอดีเทพ / ฟูล�
 
 type SortOption = "default" | "price-asc" | "price-desc";
 
-// กองหิมะเกาะบนกล่อง/ปุ่ม (ละลายเฉพาะจุดที่เมาส์ผ่าน และค่อยๆ ฟูกลับมาใหม่)
+// กองหิมะเกาะบนกล่อง (โหมดประหยัดสเปก 1x DPR ไม่ใช้ shadowBlur)
 function MeltableSnowCap({
   isDarkMode,
-  height = 14,
-  insetClass = "left-3 right-3 -top-[9px]",
+  height = 11,
+  insetClass = "left-4 right-4 -top-[8px]",
   meltRadius = 46,
 }: {
   isDarkMode: boolean;
@@ -350,11 +351,12 @@ function MeltableSnowCap({
 
     let animId: number;
     let width = 0;
-    const canvasH = height + 10;
+    const canvasH = height + 6;
     let cols = 0;
-    let currentHeights: Float32Array = new Float32Array(0);
-    let targetHeights: Float32Array = new Float32Array(0);
-    let cooldowns: Float32Array = new Float32Array(0);
+    let currentHeights = new Float32Array(0);
+    let targetHeights = new Float32Array(0);
+    let cooldowns = new Float32Array(0);
+    let isDirty = true;
     let mouseX = -9999;
     let mouseY = -9999;
 
@@ -364,30 +366,24 @@ function MeltableSnowCap({
       width = canvas.offsetWidth || parent.offsetWidth;
       if (width <= 0) return;
 
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      canvas.width = width * dpr;
-      canvas.height = canvasH * dpr;
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      canvas.width = width;
+      canvas.height = canvasH;
 
-      cols = Math.max(16, Math.ceil(width / 5));
+      cols = Math.max(12, Math.ceil(width / 10));
       currentHeights = new Float32Array(cols);
       targetHeights = new Float32Array(cols);
       cooldowns = new Float32Array(cols);
 
       const phase1 = Math.random() * Math.PI * 2;
-      const phase2 = Math.random() * Math.PI * 2;
-
       for (let i = 0; i < cols; i++) {
         const t = i / (cols - 1);
         const edgeFade = Math.sin(t * Math.PI);
-        const wave =
-          0.65 +
-          0.22 * Math.sin(t * Math.PI * 5 + phase1) +
-          0.13 * Math.cos(t * Math.PI * 11 + phase2);
+        const wave = 0.7 + 0.25 * Math.sin(t * Math.PI * 5 + phase1);
         const h = Math.max(1.5, height * Math.pow(edgeFade, 0.45) * wave);
         targetHeights[i] = h;
         currentHeights[i] = h;
       }
+      isDirty = true;
     };
 
     init();
@@ -404,9 +400,8 @@ function MeltableSnowCap({
 
     const render = () => {
       if (width > 0 && cols > 1) {
-        ctx.clearRect(0, 0, width, canvasH);
         const step = width / (cols - 1);
-        const isMouseNearY = mouseY >= -28 && mouseY <= canvasH + 28;
+        const isMouseNearY = mouseY >= -24 && mouseY <= canvasH + 24;
 
         for (let i = 0; i < cols; i++) {
           const x = i * step;
@@ -414,62 +409,51 @@ function MeltableSnowCap({
             const dist = Math.abs(x - mouseX);
             if (dist < meltRadius) {
               const factor = 1 - dist / meltRadius;
-              currentHeights[i] = Math.max(0, currentHeights[i] - 1.35 * factor);
-              cooldowns[i] = 150; // รอ ~2.5 วินาทีก่อนเริ่มเกาะตัวกลับมาใหม่
+              const nextH = Math.max(0, currentHeights[i] - 1.4 * factor);
+              if (nextH !== currentHeights[i]) {
+                currentHeights[i] = nextH;
+                isDirty = true;
+              }
+              cooldowns[i] = 140;
             }
           }
 
           if (cooldowns[i] > 0) {
             cooldowns[i] -= 1;
           } else if (currentHeights[i] < targetHeights[i]) {
-            currentHeights[i] = Math.min(
-              targetHeights[i],
-              currentHeights[i] + 0.045
-            );
+            currentHeights[i] = Math.min(targetHeights[i], currentHeights[i] + 0.05);
+            isDirty = true;
           }
         }
 
-        const baseY = height + 2;
-        ctx.beginPath();
-        ctx.moveTo(0, baseY);
+        // วาดใหม่เฉพาะตอนที่หิมะมีการเปลี่ยนแปลงเท่านั้น ประหยัด CPU/GPU สูงสุด
+        if (isDirty) {
+          ctx.clearRect(0, 0, width, canvasH);
+          const baseY = height + 2;
+          ctx.beginPath();
+          ctx.moveTo(0, baseY);
 
-        for (let i = 0; i < cols; i++) {
-          const x = i * step;
-          const y = baseY - currentHeights[i];
-          if (i === 0) {
-            ctx.lineTo(x, y);
-          } else {
-            const prevX = (i - 1) * step;
-            const prevY = baseY - currentHeights[i - 1];
-            const midX = (prevX + x) / 2;
-            const midY = (prevY + y) / 2;
-            ctx.quadraticCurveTo(prevX, prevY, midX, midY);
+          for (let i = 0; i < cols; i++) {
+            const x = i * step;
+            const y = baseY - currentHeights[i];
+            if (i === 0) {
+              ctx.lineTo(x, y);
+            } else {
+              const prevX = (i - 1) * step;
+              const prevY = baseY - currentHeights[i - 1];
+              ctx.quadraticCurveTo(prevX, prevY, (prevX + x) / 2, (prevY + y) / 2);
+            }
           }
+
+          ctx.lineTo(width, baseY - currentHeights[cols - 1]);
+          ctx.lineTo(width, baseY + 3);
+          ctx.lineTo(0, baseY + 3);
+          ctx.closePath();
+
+          ctx.fillStyle = isDarkMode ? "rgba(248, 250, 252, 0.94)" : "rgba(255, 255, 255, 0.98)";
+          ctx.fill();
+          isDirty = false;
         }
-
-        ctx.lineTo(width, baseY - currentHeights[cols - 1]);
-        ctx.lineTo(width, baseY + 3);
-        ctx.lineTo(0, baseY + 3);
-        ctx.closePath();
-
-        const grad = ctx.createLinearGradient(0, 0, 0, baseY + 3);
-        if (isDarkMode) {
-          grad.addColorStop(0, "#FFFFFF");
-          grad.addColorStop(0.65, "#EEF2FF");
-          grad.addColorStop(1, "#C7D2FE");
-        } else {
-          grad.addColorStop(0, "#FFFFFF");
-          grad.addColorStop(0.7, "#F5F3FF");
-          grad.addColorStop(1, "#DDD6FE");
-        }
-
-        ctx.fillStyle = grad;
-        ctx.shadowColor = isDarkMode
-          ? "rgba(255, 255, 255, 0.45)"
-          : "rgba(139, 92, 246, 0.25)";
-        ctx.shadowBlur = 6;
-        ctx.fill();
-        ctx.shadowBlur = 0;
       }
 
       animId = requestAnimationFrame(render);
@@ -487,13 +471,13 @@ function MeltableSnowCap({
   return (
     <canvas
       ref={canvasRef}
-      style={{ height: `${height + 10}px` }}
-      className={`pointer-events-none absolute z-30 w-[calc(100%-1.5rem)] ${insetClass}`}
+      style={{ height: `${height + 6}px` }}
+      className={`pointer-events-none absolute z-30 w-[calc(100%-2rem)] ${insetClass}`}
     />
   );
 }
 
-// ระบบหิมะตกทั่วจอ + ผลึกเกล็ดหิมะ + กองหิมะขอบล่างหน้าจอ (ละลายเมื่อเมาส์ชี้แล้วค่อยๆ กลับมา)
+// ระบบหิมะตกทั่วจอ + กองหิมะขอบล่างหน้าจอ (ปรับจูนให้เบาและกินสเปกน้อยที่สุด)
 function InteractiveSnowSystem({ isDarkMode }: { isDarkMode: boolean }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
@@ -521,25 +505,16 @@ function InteractiveSnowSystem({ isDarkMode }: { isDarkMode: boolean }) {
       meltScale: number;
     }
 
-    interface MeltDrop {
-      x: number;
-      y: number;
-      vy: number;
-      alpha: number;
-    }
-
     let flakes: Flake[] = [];
-    let meltDrops: MeltDrop[] = [];
     let bottomCols = 0;
-    let bottomCurrent: Float32Array = new Float32Array(0);
-    let bottomTarget: Float32Array = new Float32Array(0);
-    let bottomCooldown: Float32Array = new Float32Array(0);
+    let bottomCurrent = new Float32Array(0);
+    let bottomTarget = new Float32Array(0);
+    let bottomCooldown = new Float32Array(0);
 
     let mouseX = -9999;
     let mouseY = -9999;
 
     const createFlake = (randomY = true): Flake => {
-      // เน้นหิมะตกหนาแน่นขึ้นบริเวณขอบซ้ายและขวาเหมือนในรูปตัวอย่าง
       const edgeBias = Math.random();
       let x: number;
       if (edgeBias < 0.28) {
@@ -550,18 +525,18 @@ function InteractiveSnowSystem({ isDarkMode }: { isDarkMode: boolean }) {
         x = Math.random() * width;
       }
 
-      const isCrystal = Math.random() < 0.22;
+      const isCrystal = Math.random() < 0.2;
       return {
         x,
-        y: randomY ? Math.random() * height : -15,
-        radius: isCrystal ? 4.5 + Math.random() * 5.5 : 1.4 + Math.random() * 2.8,
-        speedY: 0.45 + Math.random() * 1.15,
-        drift: 0.25 + Math.random() * 0.55,
+        y: randomY ? Math.random() * height : -12,
+        radius: isCrystal ? 4.5 + Math.random() * 4.5 : 1.4 + Math.random() * 2.4,
+        speedY: 0.5 + Math.random() * 1.1,
+        drift: 0.25 + Math.random() * 0.45,
         phase: Math.random() * Math.PI * 2,
         isCrystal,
         rotation: Math.random() * Math.PI * 2,
-        rotSpeed: (Math.random() - 0.5) * 0.02,
-        opacity: isCrystal ? 0.55 + Math.random() * 0.4 : 0.4 + Math.random() * 0.55,
+        rotSpeed: (Math.random() - 0.5) * 0.018,
+        opacity: isCrystal ? 0.5 + Math.random() * 0.35 : 0.38 + Math.random() * 0.45,
         meltScale: 1,
       };
     };
@@ -569,16 +544,13 @@ function InteractiveSnowSystem({ isDarkMode }: { isDarkMode: boolean }) {
     const setup = () => {
       width = window.innerWidth;
       height = window.innerHeight;
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      canvas.width = width * dpr;
-      canvas.height = height * dpr;
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      canvas.width = width;
+      canvas.height = height;
 
-      const flakeCount = Math.min(130, Math.max(60, Math.floor(width / 12)));
+      const flakeCount = Math.min(68, Math.max(32, Math.floor(width / 22)));
       flakes = Array.from({ length: flakeCount }, () => createFlake(true));
 
-      // กองหิมะสะสมขอบล่างสุดของหน้าจอ
-      bottomCols = Math.max(40, Math.ceil(width / 8));
+      bottomCols = Math.max(32, Math.ceil(width / 14));
       bottomCurrent = new Float32Array(bottomCols);
       bottomTarget = new Float32Array(bottomCols);
       bottomCooldown = new Float32Array(bottomCols);
@@ -586,13 +558,9 @@ function InteractiveSnowSystem({ isDarkMode }: { isDarkMode: boolean }) {
       for (let i = 0; i < bottomCols; i++) {
         const t = i / (bottomCols - 1);
         const cornerBoost =
-          Math.pow(1 - Math.min(1, t * 4.5), 2) * 14 +
-          Math.pow(1 - Math.min(1, (1 - t) * 4.5), 2) * 14;
-        const wave =
-          12 +
-          4.5 * Math.sin(t * Math.PI * 7) +
-          2.5 * Math.cos(t * Math.PI * 15) +
-          cornerBoost;
+          Math.pow(1 - Math.min(1, t * 4.5), 2) * 12 +
+          Math.pow(1 - Math.min(1, (1 - t) * 4.5), 2) * 12;
+        const wave = 10 + 4 * Math.sin(t * Math.PI * 7) + cornerBoost;
         bottomTarget[i] = wave;
         bottomCurrent[i] = wave;
       }
@@ -614,32 +582,20 @@ function InteractiveSnowSystem({ isDarkMode }: { isDarkMode: boolean }) {
     window.addEventListener("mousemove", handleMouseMove, { passive: true });
     window.addEventListener("mouseleave", handleMouseLeave);
 
-    const drawCrystal = (
-      x: number,
-      y: number,
-      r: number,
-      rot: number,
-      alpha: number
-    ) => {
+    const drawCrystal = (x: number, y: number, r: number, rot: number, alpha: number) => {
       ctx.save();
       ctx.translate(x, y);
       ctx.rotate(rot);
       ctx.strokeStyle = isDarkMode
         ? `rgba(255, 255, 255, ${alpha})`
-        : `rgba(139, 92, 246, ${alpha * 0.7})`;
-      ctx.lineWidth = 1.15;
-      ctx.lineCap = "round";
+        : `rgba(139, 92, 246, ${alpha * 0.65})`;
+      ctx.lineWidth = 1.1;
 
       for (let i = 0; i < 6; i++) {
         ctx.rotate(Math.PI / 3);
         ctx.beginPath();
         ctx.moveTo(0, 0);
         ctx.lineTo(0, -r);
-        // กิ่งผลึกเล็กๆ ตรงปลาย
-        ctx.moveTo(0, -r * 0.62);
-        ctx.lineTo(-r * 0.26, -r * 0.82);
-        ctx.moveTo(0, -r * 0.62);
-        ctx.lineTo(r * 0.26, -r * 0.82);
         ctx.stroke();
       }
       ctx.restore();
@@ -648,7 +604,6 @@ function InteractiveSnowSystem({ isDarkMode }: { isDarkMode: boolean }) {
     const render = () => {
       ctx.clearRect(0, 0, width, height);
 
-      // 1. อัปเดตและวาดหิมะที่กำลังตกลงมา (เอาเมาส์ชี้แล้วละลายหายไป)
       for (let i = 0; i < flakes.length; i++) {
         const f = flakes[i];
         f.phase += 0.015;
@@ -658,25 +613,13 @@ function InteractiveSnowSystem({ isDarkMode }: { isDarkMode: boolean }) {
 
         const dx = f.x - mouseX;
         const dy = f.y - mouseY;
-        const dist = Math.hypot(dx, dy);
-
-        if (dist < 68) {
-          // ละลายเมื่อเข้าใกล้เมาส์
-          f.meltScale -= 0.08;
-          if (Math.random() < 0.15 && f.meltScale > 0.3) {
-            meltDrops.push({
-              x: f.x,
-              y: f.y,
-              vy: 1.5 + Math.random() * 1.5,
-              alpha: 0.7,
-            });
-          }
+        if (dx * dx + dy * dy < 4200) {
+          f.meltScale -= 0.09;
         } else if (f.meltScale < 1 && f.meltScale > 0.15) {
-          // ค่อยๆ จับตัวกลับมาเมื่อพ้นรัศมีเมาส์
-          f.meltScale = Math.min(1, f.meltScale + 0.025);
+          f.meltScale = Math.min(1, f.meltScale + 0.03);
         }
 
-        if (f.meltScale <= 0.05 || f.y > height + 16) {
+        if (f.meltScale <= 0.05 || f.y > height + 12) {
           flakes[i] = createFlake(false);
           continue;
         }
@@ -691,49 +634,30 @@ function InteractiveSnowSystem({ isDarkMode }: { isDarkMode: boolean }) {
           ctx.arc(f.x, f.y, effectiveR, 0, Math.PI * 2);
           ctx.fillStyle = isDarkMode
             ? `rgba(255, 255, 255, ${effectiveAlpha})`
-            : `rgba(168, 85, 247, ${effectiveAlpha * 0.55})`;
+            : `rgba(168, 85, 247, ${effectiveAlpha * 0.5})`;
           ctx.fill();
         }
       }
 
-      // หยดน้ำเล็กๆ ตอนหิมะละลาย
-      for (let i = meltDrops.length - 1; i >= 0; i--) {
-        const drop = meltDrops[i];
-        drop.y += drop.vy;
-        drop.alpha -= 0.035;
-        if (drop.alpha <= 0) {
-          meltDrops.splice(i, 1);
-          continue;
-        }
-        ctx.beginPath();
-        ctx.arc(drop.x, drop.y, 1.3, 0, Math.PI * 2);
-        ctx.fillStyle = `rgba(186, 230, 253, ${drop.alpha})`;
-        ctx.fill();
-      }
-
-      // 2. กองหิมะสะสมตลอดแนวขอบล่างของหน้าจอ (ละลายเมื่อเมาส์ชี้แล้วค่อยๆ เกาะตัวกลับมาใหม่)
       if (bottomCols > 1) {
         const step = width / (bottomCols - 1);
-        const nearBottom = mouseY > height - 75;
+        const nearBottom = mouseY > height - 70;
 
         for (let i = 0; i < bottomCols; i++) {
           const x = i * step;
           if (nearBottom) {
             const dist = Math.abs(x - mouseX);
-            if (dist < 75) {
-              const factor = 1 - dist / 75;
-              bottomCurrent[i] = Math.max(0, bottomCurrent[i] - 1.45 * factor);
-              bottomCooldown[i] = 170; // รอ ~2.8 วินาทีแล้วค่อยๆ ฟูกลับมา
+            if (dist < 70) {
+              const factor = 1 - dist / 70;
+              bottomCurrent[i] = Math.max(0, bottomCurrent[i] - 1.5 * factor);
+              bottomCooldown[i] = 160;
             }
           }
 
           if (bottomCooldown[i] > 0) {
             bottomCooldown[i] -= 1;
           } else if (bottomCurrent[i] < bottomTarget[i]) {
-            bottomCurrent[i] = Math.min(
-              bottomTarget[i],
-              bottomCurrent[i] + 0.045
-            );
+            bottomCurrent[i] = Math.min(bottomTarget[i], bottomCurrent[i] + 0.05);
           }
         }
 
@@ -748,9 +672,7 @@ function InteractiveSnowSystem({ isDarkMode }: { isDarkMode: boolean }) {
           } else {
             const prevX = (i - 1) * step;
             const prevY = height - bottomCurrent[i - 1];
-            const midX = (prevX + x) / 2;
-            const midY = (prevY + y) / 2;
-            ctx.quadraticCurveTo(prevX, prevY, midX, midY);
+            ctx.quadraticCurveTo(prevX, prevY, (prevX + x) / 2, (prevY + y) / 2);
           }
         }
 
@@ -758,24 +680,8 @@ function InteractiveSnowSystem({ isDarkMode }: { isDarkMode: boolean }) {
         ctx.lineTo(width, height);
         ctx.closePath();
 
-        const groundGrad = ctx.createLinearGradient(0, height - 28, 0, height);
-        if (isDarkMode) {
-          groundGrad.addColorStop(0, "rgba(255, 255, 255, 0.96)");
-          groundGrad.addColorStop(0.55, "rgba(226, 232, 240, 0.95)");
-          groundGrad.addColorStop(1, "rgba(148, 163, 184, 0.95)");
-        } else {
-          groundGrad.addColorStop(0, "rgba(255, 255, 255, 0.98)");
-          groundGrad.addColorStop(0.6, "rgba(243, 232, 255, 0.96)");
-          groundGrad.addColorStop(1, "rgba(216, 180, 254, 0.95)");
-        }
-
-        ctx.fillStyle = groundGrad;
-        ctx.shadowColor = isDarkMode
-          ? "rgba(255, 255, 255, 0.35)"
-          : "rgba(139, 92, 246, 0.25)";
-        ctx.shadowBlur = 12;
+        ctx.fillStyle = isDarkMode ? "rgba(241, 245, 249, 0.94)" : "rgba(255, 255, 255, 0.96)";
         ctx.fill();
-        ctx.shadowBlur = 0;
       }
 
       animId = requestAnimationFrame(render);
@@ -799,29 +705,29 @@ function InteractiveSnowSystem({ isDarkMode }: { isDarkMode: boolean }) {
   );
 }
 
-// แถบประกาศเลื่อนแบบ Marquee + หิมะเกาะด้านบน
+// แถบประกาศเลื่อนแบบ Marquee
 function AnnouncementMarquee({ isDarkMode }: { isDarkMode: boolean }) {
   return (
     <div className="relative z-20 mx-auto mt-4 max-w-7xl px-4 sm:px-6">
       <div className="relative">
         <MeltableSnowCap
           isDarkMode={isDarkMode}
-          height={12}
-          insetClass="left-4 right-4 -top-[9px]"
-          meltRadius={52}
+          height={10}
+          insetClass="left-4 right-4 -top-[8px]"
+          meltRadius={50}
         />
         <div
-          className={`group flex items-center overflow-hidden rounded-2xl border backdrop-blur-md transition-all duration-500 ${
+          className={`group flex items-center overflow-hidden rounded-2xl border ${
             isDarkMode
-              ? "border-white/10 bg-[#100F16]/90 shadow-lg shadow-black/40"
-              : "border-slate-200/90 bg-white/90 shadow-md shadow-purple-900/5"
+              ? "border-white/10 bg-[#100F16]/95 shadow-md shadow-black/40"
+              : "border-slate-200 bg-white/95 shadow-sm"
           }`}
         >
           <div
             className={`relative flex shrink-0 items-center gap-2.5 border-r px-4 py-2.5 sm:px-5 ${
               isDarkMode
                 ? "border-white/10 bg-[#181622] text-white"
-                : "border-purple-100 bg-purple-50/90 text-purple-950"
+                : "border-purple-100 bg-purple-50 text-purple-950"
             }`}
           >
             <span className="absolute top-2 bottom-2 left-1.5 w-[3px] rounded-full bg-gradient-to-b from-purple-400 via-white to-fuchsia-400" />
@@ -873,7 +779,7 @@ function AnnouncementMarquee({ isDarkMode }: { isDarkMode: boolean }) {
   );
 }
 
-// ป้ายโล่เลเวลสีเหลืองพร้อมหลอด EXP สีเขียว + แสงปาดเป็นช่วงๆ
+// ป้ายโล่เลเวลสีเหลืองพร้อมหลอด EXP สีเขียว + แสงปาด
 function RangerLevelBadge({
   level,
   expPercent = 70,
@@ -888,7 +794,7 @@ function RangerLevelBadge({
   return (
     <div
       title={`เลเวล ${level}`}
-      className="relative inline-flex select-none items-center justify-center transition-transform duration-300 group-hover:scale-105"
+      className="relative inline-flex select-none items-center justify-center transition-transform duration-200 group-hover:scale-105"
     >
       <div
         className="pointer-events-none absolute inset-1 z-20 overflow-hidden"
@@ -904,7 +810,7 @@ function RangerLevelBadge({
 
       <svg
         viewBox="0 0 88 94"
-        className="h-[66px] w-[62px] drop-shadow-[0_4px_8px_rgba(0,0,0,0.55)]"
+        className="h-[66px] w-[62px] drop-shadow-[0_3px_6px_rgba(0,0,0,0.45)]"
       >
         <defs>
           <linearGradient id="rangerGoldShield" x1="0%" y1="0%" x2="0%" y2="100%">
@@ -979,56 +885,37 @@ function RangerLevelBadge({
   );
 }
 
-// พื้นหลังเคลื่อนไหวออโรร่า
-function AnimatedBackground({ isDarkMode }: { isDarkMode: boolean }) {
+// พื้นหลังแบบประหยัดสเปก (ไม่ใช้ filter blur หนักๆ เพื่อความลื่นสูงสุด)
+function LightweightBackground({ isDarkMode }: { isDarkMode: boolean }) {
   return (
     <div className="pointer-events-none fixed inset-0 z-0 overflow-hidden">
       <div
-        className={`absolute inset-0 transition-opacity duration-700 ${
-          isDarkMode ? "opacity-25" : "opacity-35"
-        }`}
+        className={`absolute inset-0 ${isDarkMode ? "opacity-20" : "opacity-30"}`}
         style={{
           backgroundImage: isDarkMode
-            ? "radial-gradient(rgba(168, 85, 247, 0.28) 1px, transparent 1px)"
-            : "radial-gradient(rgba(139, 44, 245, 0.2) 1px, transparent 1px)",
-          backgroundSize: "28px 28px",
+            ? "radial-gradient(rgba(168, 85, 247, 0.25) 1px, transparent 1px)"
+            : "radial-gradient(rgba(139, 44, 245, 0.18) 1px, transparent 1px)",
+          backgroundSize: "30px 30px",
         }}
       />
 
-      <motion.div
-        animate={{
-          x: [0, 80, -40, 0],
-          y: [0, 60, 100, 0],
-          scale: [1, 1.2, 0.92, 1],
+      {/* แสงเรืองแบบ Radial Gradient (ลื่นกว่า CSS blur หลายเท่า) */}
+      <div
+        className="absolute -top-40 -left-32 h-[540px] w-[540px] rounded-full"
+        style={{
+          background: isDarkMode
+            ? "radial-gradient(circle, rgba(139,44,245,0.18) 0%, rgba(139,44,245,0) 70%)"
+            : "radial-gradient(circle, rgba(168,85,247,0.22) 0%, rgba(168,85,247,0) 70%)",
         }}
-        transition={{ duration: 16, repeat: Infinity, ease: "easeInOut" }}
-        className={`absolute -top-32 -left-24 h-[460px] w-[460px] rounded-full blur-[130px] transition-colors duration-700 ${
-          isDarkMode ? "bg-purple-600/25" : "bg-purple-400/35"
-        }`}
       />
 
-      <motion.div
-        animate={{
-          x: [0, -90, 45, 0],
-          y: [0, 85, -35, 0],
-          scale: [1, 0.88, 1.18, 1],
+      <div
+        className="absolute top-1/4 -right-32 h-[560px] w-[560px] rounded-full"
+        style={{
+          background: isDarkMode
+            ? "radial-gradient(circle, rgba(192,38,211,0.14) 0%, rgba(192,38,211,0) 70%)"
+            : "radial-gradient(circle, rgba(217,70,239,0.18) 0%, rgba(217,70,239,0) 70%)",
         }}
-        transition={{ duration: 20, repeat: Infinity, ease: "easeInOut" }}
-        className={`absolute top-1/4 -right-28 h-[500px] w-[500px] rounded-full blur-[140px] transition-colors duration-700 ${
-          isDarkMode ? "bg-fuchsia-600/20" : "bg-fuchsia-300/35"
-        }`}
-      />
-
-      <motion.div
-        animate={{
-          x: [0, 70, -70, 0],
-          y: [0, -65, 35, 0],
-          scale: [1, 1.15, 0.94, 1],
-        }}
-        transition={{ duration: 18, repeat: Infinity, ease: "easeInOut" }}
-        className={`absolute -bottom-32 left-1/3 h-[440px] w-[440px] rounded-full blur-[130px] transition-colors duration-700 ${
-          isDarkMode ? "bg-violet-600/20" : "bg-indigo-300/35"
-        }`}
       />
     </div>
   );
@@ -1051,25 +938,20 @@ function LiveRecentPurchasesWidget({ isDarkMode }: { isDarkMode: boolean }) {
 
   if (isDismissed) {
     return (
-      <motion.button
-        initial={{ opacity: 0, scale: 0.9 }}
-        animate={{ opacity: 1, scale: 1 }}
-        whileHover={{ scale: 1.04 }}
-        whileTap={{ scale: 0.96 }}
+      <button
         onClick={() => setIsDismissed(false)}
-        className={`fixed bottom-6 left-4 z-40 flex items-center gap-2 rounded-full border px-4 py-2 text-xs font-semibold shadow-lg backdrop-blur-md transition ${
+        className={`fixed bottom-6 left-4 z-40 flex items-center gap-2 rounded-full border px-4 py-2 text-xs font-semibold shadow-lg transition hover:scale-105 ${
           isDarkMode
-            ? "border-purple-500/30 bg-[#111018]/90 text-purple-300 shadow-black/60 hover:border-purple-400 hover:bg-[#1A1726]"
-            : "border-purple-300 bg-white/95 text-purple-700 shadow-purple-900/10 hover:border-purple-500 hover:bg-purple-50"
+            ? "border-purple-500/30 bg-[#111018]/95 text-purple-300 shadow-black/60 hover:border-purple-400"
+            : "border-purple-300 bg-white/95 text-purple-700 shadow-purple-900/10 hover:border-purple-500"
         }`}
       >
         <span className="relative flex h-2 w-2">
-          <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
           <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-400" />
         </span>
         <History className="h-3.5 w-3.5" />
         <span>สั่งซื้อล่าสุด (10)</span>
-      </motion.button>
+      </button>
     );
   }
 
@@ -1084,39 +966,28 @@ function LiveRecentPurchasesWidget({ isDarkMode }: { isDarkMode: boolean }) {
       <div className="relative">
         <MeltableSnowCap
           isDarkMode={isDarkMode}
-          height={10}
-          insetClass="left-3 right-3 -top-[8px]"
+          height={9}
+          insetClass="left-3 right-3 -top-[7px]"
           meltRadius={40}
         />
-        <motion.div
-          layout
-          transition={{ type: "spring", stiffness: 320, damping: 28 }}
-          className={`relative overflow-hidden rounded-2xl border backdrop-blur-xl transition-colors duration-500 ${
+        <div
+          className={`relative overflow-hidden rounded-2xl border ${
             isDarkMode
               ? isHovered
-                ? "border-purple-500/60 bg-[#0E0D14]/95 shadow-[0_0_30px_rgba(139,44,245,0.28)]"
-                : "border-white/10 bg-[#0E0D14]/95 shadow-[0_12px_40px_rgba(0,0,0,0.85)]"
+                ? "border-purple-500/60 bg-[#0E0D14]/95 shadow-[0_8px_28px_rgba(139,44,245,0.22)]"
+                : "border-white/10 bg-[#0E0D14]/95 shadow-[0_10px_30px_rgba(0,0,0,0.8)]"
               : isHovered
-              ? "border-purple-400 bg-white/95 shadow-[0_10px_30px_rgba(139,44,245,0.18)]"
-              : "border-slate-200/90 bg-white/95 shadow-[0_10px_30px_rgba(15,23,42,0.12)]"
+              ? "border-purple-400 bg-white/95 shadow-[0_10px_24px_rgba(139,44,245,0.16)]"
+              : "border-slate-200 bg-white/95 shadow-[0_8px_24px_rgba(15,23,42,0.1)]"
           }`}
         >
-          <div
-            className={`pointer-events-none absolute -top-10 left-1/2 h-20 w-48 -translate-x-1/2 rounded-full bg-purple-600/20 blur-2xl transition-opacity duration-300 ${
-              isHovered ? "opacity-100" : "opacity-0"
-            }`}
-          />
-
           <div
             className={`relative z-10 flex items-center justify-between border-b px-3.5 py-2.5 ${
               isDarkMode ? "border-white/10" : "border-slate-100"
             }`}
           >
             <div className="flex items-center gap-2">
-              <span className="relative flex h-2 w-2">
-                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
-                <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500" />
-              </span>
+              <span className="h-2 w-2 rounded-full bg-emerald-500" />
               <span className={`text-xs font-bold ${isDarkMode ? "text-white" : "text-slate-900"}`}>
                 สั่งซื้อล่าสุด
               </span>
@@ -1151,133 +1022,121 @@ function LiveRecentPurchasesWidget({ isDarkMode }: { isDarkMode: boolean }) {
             </div>
           </div>
 
-          <AnimatePresence initial={false}>
-            {!isCollapsed && (
-              <motion.div
-                initial={{ height: 0, opacity: 0 }}
-                animate={{ height: "auto", opacity: 1 }}
-                exit={{ height: 0, opacity: 0 }}
-                transition={{ duration: 0.28, ease: "easeInOut" }}
-              >
-                {isHovered ? (
-                  <div
-                    className={`themed-scrollbar max-h-[320px] divide-y overflow-y-auto px-2 py-1.5 ${
-                      isDarkMode ? "divide-white/5" : "divide-slate-100"
-                    }`}
-                  >
-                    {RECENT_PURCHASES.map((order, idx) => (
-                      <motion.div
-                        key={order.id}
-                        initial={{ opacity: 0, x: -8 }}
-                        animate={{ opacity: 1, x: 0 }}
-                        transition={{ duration: 0.2, delay: idx * 0.025 }}
-                        className={`group/item flex items-center justify-between gap-2.5 rounded-xl px-2 py-2 transition ${
-                          isDarkMode ? "hover:bg-purple-500/10" : "hover:bg-purple-50"
-                        }`}
-                      >
-                        <div className="flex min-w-0 items-center gap-2.5">
-                          <div
-                            className={`relative flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border p-1 ${
+          {!isCollapsed && (
+            <div>
+              {isHovered ? (
+                <div
+                  className={`themed-scrollbar max-h-[300px] divide-y overflow-y-auto px-2 py-1.5 ${
+                    isDarkMode ? "divide-white/5" : "divide-slate-100"
+                  }`}
+                >
+                  {RECENT_PURCHASES.map((order, idx) => (
+                    <div
+                      key={order.id}
+                      className={`group/item flex items-center justify-between gap-2.5 rounded-xl px-2 py-2 transition ${
+                        isDarkMode ? "hover:bg-purple-500/10" : "hover:bg-purple-50"
+                      }`}
+                    >
+                      <div className="flex min-w-0 items-center gap-2.5">
+                        <div
+                          className={`relative flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border p-1 ${
+                            isDarkMode
+                              ? "border-white/10 bg-[#181624]"
+                              : "border-slate-200 bg-slate-50"
+                          }`}
+                        >
+                          <img src={order.image} alt="" className="h-full w-full object-contain" />
+                          <span
+                            className={`absolute -top-1.5 -left-1.5 flex h-4 w-4 items-center justify-center rounded-full border font-mono text-[9px] font-bold ${
                               isDarkMode
-                                ? "border-white/10 bg-[#181624] group-hover/item:border-purple-400/50"
-                                : "border-slate-200 bg-slate-50 group-hover/item:border-purple-400"
+                                ? "border-purple-500/30 bg-[#1F1B2E] text-purple-300"
+                                : "border-purple-200 bg-purple-100 text-purple-700"
                             }`}
                           >
-                            <img src={order.image} alt="" className="h-full w-full object-contain drop-shadow" />
-                            <span
-                              className={`absolute -top-1.5 -left-1.5 flex h-4 w-4 items-center justify-center rounded-full border font-mono text-[9px] font-bold ${
-                                isDarkMode
-                                  ? "border-purple-500/30 bg-[#1F1B2E] text-purple-300"
-                                  : "border-purple-200 bg-purple-100 text-purple-700"
-                              }`}
-                            >
-                              {idx + 1}
+                            {idx + 1}
+                          </span>
+                        </div>
+
+                        <div className="min-w-0">
+                          <p
+                            className={`truncate text-xs font-bold ${
+                              isDarkMode ? "text-white" : "text-slate-800"
+                            }`}
+                          >
+                            {order.productTitle}
+                          </p>
+                          <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-slate-400">
+                            <span className={`font-mono ${isDarkMode ? "text-slate-300" : "text-slate-600"}`}>
+                              {order.buyer}
+                            </span>
+                            <span>•</span>
+                            <span className={`font-semibold ${isDarkMode ? "text-purple-400" : "text-purple-600"}`}>
+                              ฿{order.price.toLocaleString()}
                             </span>
                           </div>
-
-                          <div className="min-w-0">
-                            <p
-                              className={`truncate text-xs font-bold ${
-                                isDarkMode
-                                  ? "text-white group-hover/item:text-purple-300"
-                                  : "text-slate-800 group-hover/item:text-purple-700"
-                              }`}
-                            >
-                              {order.productTitle}
-                            </p>
-                            <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-slate-400">
-                              <span className={`font-mono ${isDarkMode ? "text-slate-300" : "text-slate-600"}`}>
-                                {order.buyer}
-                              </span>
-                              <span>•</span>
-                              <span className={`font-semibold ${isDarkMode ? "text-purple-400" : "text-purple-600"}`}>
-                                ฿{order.price.toLocaleString()}
-                              </span>
-                            </div>
-                          </div>
                         </div>
+                      </div>
 
-                        <span className="shrink-0 text-[11px] font-medium text-slate-400">{order.timeAgo}</span>
-                      </motion.div>
-                    ))}
-                  </div>
-                ) : (
-                  <div className="relative px-3.5 py-3">
-                    <AnimatePresence mode="wait">
-                      <motion.div
-                        key={currentOrder.id}
-                        initial={{ opacity: 0, y: 10 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        exit={{ opacity: 0, y: -10 }}
-                        transition={{ duration: 0.28, ease: "easeOut" }}
-                        className="flex items-center justify-between gap-3"
-                      >
-                        <div className="flex min-w-0 items-center gap-3">
-                          <div
-                            className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border p-1.5 shadow-inner ${
-                              isDarkMode
-                                ? "border-purple-400/25 bg-gradient-to-b from-[#1F1A30] to-[#13101E]"
-                                : "border-purple-200 bg-gradient-to-b from-purple-50 to-white"
-                            }`}
-                          >
-                            <img
-                              src={currentOrder.image}
-                              alt=""
-                              className="h-full w-full object-contain drop-shadow-[0_4px_6px_rgba(0,0,0,0.45)]"
-                            />
-                          </div>
-
-                          <div className="min-w-0">
-                            <p className={`truncate text-xs font-bold sm:text-[13px] ${isDarkMode ? "text-white" : "text-slate-900"}`}>
-                              {currentOrder.productTitle}
-                            </p>
-                            <p className={`mt-0.5 font-mono text-xs ${isDarkMode ? "text-slate-400" : "text-slate-500"}`}>
-                              {currentOrder.buyer}
-                            </p>
-                          </div>
-                        </div>
-
-                        <div className="shrink-0 text-right">
-                          <span className="text-xs font-medium text-slate-400">{currentOrder.timeAgo}</span>
-                        </div>
-                      </motion.div>
-                    </AnimatePresence>
-
-                    <div className={`absolute right-0 bottom-0 left-0 h-[2.5px] ${isDarkMode ? "bg-white/5" : "bg-slate-100"}`}>
-                      <motion.div
-                        key={currentIndex}
-                        initial={{ width: "0%" }}
-                        animate={{ width: "100%" }}
-                        transition={{ duration: 4, ease: "linear" }}
-                        className="h-full bg-gradient-to-r from-violet-500 via-purple-400 to-fuchsia-400 shadow-[0_0_8px_rgba(168,85,247,0.8)]"
-                      />
+                      <span className="shrink-0 text-[11px] font-medium text-slate-400">{order.timeAgo}</span>
                     </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="relative px-3.5 py-3">
+                  <AnimatePresence mode="wait">
+                    <motion.div
+                      key={currentOrder.id}
+                      initial={{ opacity: 0, y: 8 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, y: -8 }}
+                      transition={{ duration: 0.22 }}
+                      className="flex items-center justify-between gap-3"
+                    >
+                      <div className="flex min-w-0 items-center gap-3">
+                        <div
+                          className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border p-1.5 ${
+                            isDarkMode
+                              ? "border-purple-400/25 bg-[#1B172B]"
+                              : "border-purple-200 bg-purple-50"
+                          }`}
+                        >
+                          <img
+                            src={currentOrder.image}
+                            alt=""
+                            className="h-full w-full object-contain"
+                          />
+                        </div>
+
+                        <div className="min-w-0">
+                          <p className={`truncate text-xs font-bold sm:text-[13px] ${isDarkMode ? "text-white" : "text-slate-900"}`}>
+                            {currentOrder.productTitle}
+                          </p>
+                          <p className={`mt-0.5 font-mono text-xs ${isDarkMode ? "text-slate-400" : "text-slate-500"}`}>
+                            {currentOrder.buyer}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="shrink-0 text-right">
+                        <span className="text-xs font-medium text-slate-400">{currentOrder.timeAgo}</span>
+                      </div>
+                    </motion.div>
+                  </AnimatePresence>
+
+                  <div className={`absolute right-0 bottom-0 left-0 h-[2px] ${isDarkMode ? "bg-white/5" : "bg-slate-100"}`}>
+                    <motion.div
+                      key={currentIndex}
+                      initial={{ width: "0%" }}
+                      animate={{ width: "100%" }}
+                      transition={{ duration: 4, ease: "linear" }}
+                      className="h-full bg-gradient-to-r from-violet-500 via-purple-400 to-fuchsia-400"
+                    />
                   </div>
-                )}
-              </motion.div>
-            )}
-          </AnimatePresence>
-        </motion.div>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );
@@ -1285,8 +1144,6 @@ function LiveRecentPurchasesWidget({ isDarkMode }: { isDarkMode: boolean }) {
 
 export default function HomePage() {
   const [isDarkMode, setIsDarkMode] = useState(true);
-  const [themePulseKey, setThemePulseKey] = useState(0);
-  const [pulseOrigin, setPulseOrigin] = useState({ x: "85%", y: "40px" });
   const [activeNav, setActiveNav] = useState("home");
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [selectedCategory, setSelectedCategory] = useState("ทั้งหมด");
@@ -1298,13 +1155,11 @@ export default function HomePage() {
 
   const productsTopRef = useRef<HTMLDivElement>(null);
 
+  // ระบบสลับโหมด สว่าง/มืด แบบ Smooth ลื่น 60fps
   const handleThemeToggle = (e: React.MouseEvent<HTMLButtonElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
     const x = rect.left + rect.width / 2;
     const y = rect.top + rect.height / 2;
-
-    setPulseOrigin({ x: `${x}px`, y: `${y}px` });
-    setThemePulseKey((prev) => prev + 1);
 
     const endRadius = Math.hypot(
       Math.max(x, window.innerWidth - x),
@@ -1321,7 +1176,9 @@ export default function HomePage() {
     }
 
     const transition = doc.startViewTransition(() => {
-      setIsDarkMode((prev) => !prev);
+      flushSync(() => {
+        setIsDarkMode((prev) => !prev);
+      });
     });
 
     transition.ready.then(() => {
@@ -1333,8 +1190,8 @@ export default function HomePage() {
           ],
         },
         {
-          duration: 580,
-          easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+          duration: 460,
+          easing: "cubic-bezier(0.25, 1, 0.5, 1)",
           pseudoElement: "::view-transition-new(root)",
         }
       );
@@ -1416,7 +1273,7 @@ export default function HomePage() {
 
   return (
     <div
-      className={`relative min-h-screen transition-colors duration-500 selection:bg-purple-500 selection:text-white ${
+      className={`relative min-h-screen selection:bg-purple-500 selection:text-white ${
         isDarkMode ? "bg-[#08070C] text-slate-100" : "bg-[#F6F5FA] text-slate-900"
       }`}
     >
@@ -1436,15 +1293,16 @@ export default function HomePage() {
 
         @keyframes marquee-scroll {
           0% {
-            transform: translateX(0%);
+            transform: translate3d(0%, 0, 0);
           }
           100% {
-            transform: translateX(-50%);
+            transform: translate3d(-50%, 0, 0);
           }
         }
 
         .animate-marquee {
           animation: marquee-scroll 26s linear infinite;
+          will-change: transform;
         }
 
         @keyframes sheen-sweep {
@@ -1530,53 +1388,33 @@ export default function HomePage() {
         }
       `}</style>
 
-      {/* ระบบหิมะตกทั่วจอ + กองหิมะขอบล่างหน้าจอ (ละลายเมื่อเมาส์ชี้แล้วค่อยๆ เกาะตัวกลับมาใหม่) */}
+      {/* ระบบหิมะตกทั่วจอ + กองหิมะขอบล่างหน้าจอ (โหมดประหยัดสเปก) */}
       <InteractiveSnowSystem isDarkMode={isDarkMode} />
 
-      {/* วงแหวนแสงกระเพื่อมตอนสลับธีม */}
-      {themePulseKey > 0 && (
-        <motion.div
-          key={themePulseKey}
-          initial={{ opacity: 0.55, scale: 0 }}
-          animate={{ opacity: 0, scale: 3.5 }}
-          transition={{ duration: 0.75, ease: "easeOut" }}
-          style={{
-            left: pulseOrigin.x,
-            top: pulseOrigin.y,
-            transform: "translate(-50%, -50%)",
-          }}
-          className={`pointer-events-none fixed z-50 h-40 w-40 rounded-full blur-2xl ${
-            isDarkMode ? "bg-purple-500/40" : "bg-amber-300/60"
-          }`}
-        />
-      )}
-
-      {/* พื้นหลังเคลื่อนไหว */}
-      <AnimatedBackground isDarkMode={isDarkMode} />
+      {/* พื้นหลังแบบประหยัดสเปก */}
+      <LightweightBackground isDarkMode={isDarkMode} />
 
       {/* เส้นแถบสีม่วงด้านบนสุด */}
       <div className="relative z-10 h-1 w-full bg-gradient-to-r from-violet-600 via-purple-500 to-fuchsia-600" />
 
-      {/* Floating Pill Navbar */}
+      {/* Floating Pill Navbar (ลดความเบลอให้ใสและลื่นขึ้น) */}
       <header className="sticky top-3 z-40 px-4 sm:px-6">
         <div
-          className={`mx-auto flex max-w-7xl items-center justify-between rounded-2xl border px-4 py-2.5 backdrop-blur-md transition-colors duration-500 ${
+          className={`mx-auto flex max-w-7xl items-center justify-between rounded-2xl border px-4 py-2.5 backdrop-blur-sm ${
             isDarkMode
-              ? "border-white/10 bg-[#111015]/85 shadow-2xl shadow-black/60"
-              : "border-slate-200/80 bg-white/85 shadow-xl shadow-purple-900/5"
+              ? "border-white/10 bg-[#111015]/95 shadow-lg shadow-black/40"
+              : "border-slate-200 bg-white/95 shadow-md shadow-purple-900/5"
           }`}
         >
           <div className="flex items-center gap-6">
             <a href="#" className="flex items-center gap-2.5 pl-1">
-              <motion.div
-                whileHover={{ rotate: 12, scale: 1.08 }}
-                transition={{ type: "spring", stiffness: 400, damping: 15 }}
+              <div
                 className={`flex h-8 w-8 items-center justify-center rounded-lg ${
                   isDarkMode ? "bg-purple-600/20 text-purple-400" : "bg-purple-100 text-purple-600"
                 }`}
               >
                 <Zap className="h-5 w-5 fill-purple-500 text-purple-500" />
-              </motion.div>
+              </div>
               <span className={`text-lg font-extrabold tracking-wider ${isDarkMode ? "text-white" : "text-slate-900"}`}>
                 RANGER<span className="text-purple-500">STORE</span>
               </span>
@@ -1591,27 +1429,16 @@ export default function HomePage() {
                     key={item.id}
                     href={item.href}
                     onClick={() => setActiveNav(item.id)}
-                    className={`relative flex items-center gap-2 rounded-xl px-3.5 py-2 text-sm font-medium transition-colors ${
+                    className={`relative flex items-center gap-2 rounded-xl px-3.5 py-2 text-sm font-medium ${
                       isActive
                         ? isDarkMode
-                          ? "text-white"
-                          : "text-purple-800 font-semibold"
+                          ? "bg-[#222129] text-white"
+                          : "bg-purple-100 font-semibold text-purple-800"
                         : isDarkMode
                         ? "text-slate-400 hover:text-slate-200"
                         : "text-slate-600 hover:text-slate-900"
                     }`}
                   >
-                    {isActive && (
-                      <motion.span
-                        layoutId="activeNavPill"
-                        transition={{ type: "spring", stiffness: 380, damping: 30 }}
-                        className={`absolute inset-0 -z-10 rounded-xl ${
-                          isDarkMode
-                            ? "bg-[#222129] shadow-inner"
-                            : "bg-purple-100/90"
-                        }`}
-                      />
-                    )}
                     <Icon
                       className={`h-4 w-4 ${
                         isActive ? "text-purple-500" : isDarkMode ? "text-slate-400" : "text-slate-500"
@@ -1625,75 +1452,43 @@ export default function HomePage() {
           </div>
 
           <div className="hidden items-center gap-2 sm:flex">
-            <motion.button
-              whileHover={{ scale: 1.07 }}
-              whileTap={{ scale: 0.92 }}
+            <button
               onClick={handleThemeToggle}
               title={isDarkMode ? "เปลี่ยนเป็นโหมดสว่าง" : "เปลี่ยนเป็นโหมดมืด"}
-              className={`relative flex h-10 w-10 items-center justify-center overflow-hidden rounded-xl border transition-colors duration-300 ${
+              className={`flex h-10 w-10 items-center justify-center rounded-xl border transition-transform active:scale-90 ${
                 isDarkMode
                   ? "border-white/10 bg-[#18171E] text-amber-300 hover:border-amber-400/50 hover:bg-[#22202B]"
                   : "border-purple-200 bg-purple-50 text-purple-600 hover:border-purple-400 hover:bg-purple-100"
               }`}
             >
-              <AnimatePresence mode="wait" initial={false}>
-                {isDarkMode ? (
-                  <motion.div
-                    key="sun"
-                    initial={{ rotate: -120, scale: 0.4, opacity: 0 }}
-                    animate={{ rotate: 0, scale: 1, opacity: 1 }}
-                    exit={{ rotate: 120, scale: 0.4, opacity: 0 }}
-                    transition={{ type: "spring", stiffness: 320, damping: 20 }}
-                  >
-                    <Sun className="h-4 w-4" />
-                  </motion.div>
-                ) : (
-                  <motion.div
-                    key="moon"
-                    initial={{ rotate: 120, scale: 0.4, opacity: 0 }}
-                    animate={{ rotate: 0, scale: 1, opacity: 1 }}
-                    exit={{ rotate: -120, scale: 0.4, opacity: 0 }}
-                    transition={{ type: "spring", stiffness: 320, damping: 20 }}
-                  >
-                    <Moon className="h-4 w-4" />
-                  </motion.div>
-                )}
-              </AnimatePresence>
-            </motion.button>
+              {isDarkMode ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+            </button>
 
-            <motion.button
-              whileHover={{ scale: 1.05 }}
-              whileTap={{ scale: 0.95 }}
+            <button
               title="ติดต่อสอบถาม"
-              className={`flex h-10 w-10 items-center justify-center rounded-xl border transition ${
+              className={`flex h-10 w-10 items-center justify-center rounded-xl border ${
                 isDarkMode
                   ? "border-white/10 bg-[#18171E] text-slate-300 hover:border-purple-500/40 hover:text-white"
                   : "border-slate-200 bg-white text-slate-600 hover:border-purple-400 hover:text-purple-700"
               }`}
             >
               <MessageCircle className="h-4 w-4" />
-            </motion.button>
+            </button>
 
-            <motion.button
-              whileHover={{ scale: 1.03 }}
-              whileTap={{ scale: 0.97 }}
-              className={`rounded-xl border px-4 py-2 text-sm font-semibold transition ${
+            <button
+              className={`rounded-xl border px-4 py-2 text-sm font-semibold ${
                 isDarkMode
                   ? "border-white/10 bg-[#1A1921] text-white hover:border-purple-500/40 hover:bg-[#23222C]"
                   : "border-slate-200 bg-white text-slate-800 hover:border-purple-400 hover:bg-purple-50"
               }`}
             >
               สมัครสมาชิก
-            </motion.button>
+            </button>
 
-            <motion.button
-              whileHover={{ scale: 1.03 }}
-              whileTap={{ scale: 0.97 }}
-              className="flex items-center gap-2 rounded-xl bg-[#8B2CF5] px-4 py-2 text-sm font-semibold text-white shadow-lg shadow-purple-600/30 transition hover:bg-[#7A1FE2]"
-            >
+            <button className="flex items-center gap-2 rounded-xl bg-[#8B2CF5] px-4 py-2 text-sm font-semibold text-white shadow-md shadow-purple-600/25 hover:bg-[#7A1FE2]">
               <LogIn className="h-4 w-4" />
               <span>เข้าสู่ระบบ</span>
-            </motion.button>
+            </button>
           </div>
 
           <div className="flex items-center gap-2 lg:hidden">
@@ -1721,78 +1516,68 @@ export default function HomePage() {
           </div>
         </div>
 
-        <AnimatePresence>
-          {mobileMenuOpen && (
-            <motion.div
-              initial={{ opacity: 0, y: -10 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -10 }}
-              transition={{ duration: 0.2 }}
-              className={`mx-auto mt-2 max-w-7xl rounded-2xl border p-4 lg:hidden ${
-                isDarkMode ? "border-white/10 bg-[#131218]" : "border-slate-200 bg-white shadow-xl"
-              }`}
-            >
-              <div className="flex flex-col gap-1">
-                {navItems.map((item) => {
-                  const Icon = item.icon;
-                  const isActive = activeNav === item.id;
-                  return (
-                    <a
-                      key={item.id}
-                      href={item.href}
-                      onClick={() => {
-                        setActiveNav(item.id);
-                        setMobileMenuOpen(false);
-                      }}
-                      className={`flex items-center gap-3 rounded-xl px-4 py-2.5 text-sm font-medium ${
-                        isActive
-                          ? isDarkMode
-                            ? "bg-[#222129] text-white"
-                            : "bg-purple-100 text-purple-800"
-                          : isDarkMode
-                          ? "text-slate-400"
-                          : "text-slate-600"
-                      }`}
-                    >
-                      <Icon className={`h-4 w-4 ${isActive ? "text-purple-500" : "text-slate-400"}`} />
-                      <span>{item.label}</span>
-                    </a>
-                  );
-                })}
-              </div>
-              <div className={`mt-4 grid grid-cols-2 gap-2 border-t pt-4 ${isDarkMode ? "border-white/10" : "border-slate-100"}`}>
-                <button
-                  className={`rounded-xl border py-2.5 text-sm font-semibold ${
-                    isDarkMode ? "border-white/10 bg-[#1A1921] text-white" : "border-slate-200 bg-slate-50 text-slate-800"
-                  }`}
-                >
-                  สมัครสมาชิก
-                </button>
-                <button className="flex items-center justify-center gap-2 rounded-xl bg-[#8B2CF5] py-2.5 text-sm font-semibold text-white">
-                  <LogIn className="h-4 w-4" />
-                  <span>เข้าสู่ระบบ</span>
-                </button>
-              </div>
-            </motion.div>
-          )}
-        </AnimatePresence>
+        {mobileMenuOpen && (
+          <div
+            className={`mx-auto mt-2 max-w-7xl rounded-2xl border p-4 lg:hidden ${
+              isDarkMode ? "border-white/10 bg-[#131218]" : "border-slate-200 bg-white shadow-xl"
+            }`}
+          >
+            <div className="flex flex-col gap-1">
+              {navItems.map((item) => {
+                const Icon = item.icon;
+                const isActive = activeNav === item.id;
+                return (
+                  <a
+                    key={item.id}
+                    href={item.href}
+                    onClick={() => {
+                      setActiveNav(item.id);
+                      setMobileMenuOpen(false);
+                    }}
+                    className={`flex items-center gap-3 rounded-xl px-4 py-2.5 text-sm font-medium ${
+                      isActive
+                        ? isDarkMode
+                          ? "bg-[#222129] text-white"
+                          : "bg-purple-100 text-purple-800"
+                        : isDarkMode
+                        ? "text-slate-400"
+                        : "text-slate-600"
+                    }`}
+                  >
+                    <Icon className={`h-4 w-4 ${isActive ? "text-purple-500" : "text-slate-400"}`} />
+                    <span>{item.label}</span>
+                  </a>
+                );
+              })}
+            </div>
+            <div className={`mt-4 grid grid-cols-2 gap-2 border-t pt-4 ${isDarkMode ? "border-white/10" : "border-slate-100"}`}>
+              <button
+                className={`rounded-xl border py-2.5 text-sm font-semibold ${
+                  isDarkMode ? "border-white/10 bg-[#1A1921] text-white" : "border-slate-200 bg-slate-50 text-slate-800"
+                }`}
+              >
+                สมัครสมาชิก
+              </button>
+              <button className="flex items-center justify-center gap-2 rounded-xl bg-[#8B2CF5] py-2.5 text-sm font-semibold text-white">
+                <LogIn className="h-4 w-4" />
+                <span>เข้าสู่ระบบ</span>
+              </button>
+            </div>
+          </div>
+        )}
       </header>
 
-      {/* แถบประกาศเลื่อนแบบ Marquee + หิมะเกาะด้านบน */}
+      {/* แถบประกาศเลื่อนแบบ Marquee */}
       <AnnouncementMarquee isDarkMode={isDarkMode} />
 
       {/* Compact Hero Section + แถบสถิติ 4 ช่อง */}
       <section
-        className={`relative z-10 overflow-hidden border-b pt-8 pb-10 transition-colors duration-500 ${
+        className={`relative z-10 overflow-hidden border-b pt-8 pb-10 ${
           isDarkMode ? "border-white/5" : "border-slate-200/70"
         }`}
       >
         <div className="relative mx-auto max-w-7xl px-4 text-center sm:px-6">
-          <motion.div
-            initial={{ opacity: 0, y: 18 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.5, ease: "easeOut" }}
-          >
+          <div>
             <span
               className={`inline-flex items-center gap-2 rounded-full border px-3.5 py-1 text-xs font-medium ${
                 isDarkMode
@@ -1820,37 +1605,33 @@ export default function HomePage() {
               ส่งรหัสอัตโนมัติทันทีหลังชำระเงิน ปลอดภัย 100%
             </p>
 
-            {/* กลุ่มปุ่ม CTA พร้อมหิมะเกาะด้านบนแบบในรูป */}
+            {/* กลุ่มปุ่ม CTA พร้อมหิมะเกาะด้านบน */}
             <div className="mt-7 flex flex-wrap items-center justify-center gap-3">
               <div className="relative">
                 <MeltableSnowCap
                   isDarkMode={isDarkMode}
-                  height={11}
-                  insetClass="left-2.5 right-2.5 -top-[8px]"
+                  height={9}
+                  insetClass="left-2.5 right-2.5 -top-[7px]"
                   meltRadius={36}
                 />
-                <motion.a
-                  whileHover={{ scale: 1.03, y: -1 }}
-                  whileTap={{ scale: 0.97 }}
+                <a
                   href="#products"
-                  className="flex items-center gap-2 rounded-xl bg-[#8B2CF5] px-6 py-2.5 text-sm font-semibold text-white shadow-lg shadow-purple-600/30 transition hover:bg-[#7A1FE2]"
+                  className="flex items-center gap-2 rounded-xl bg-[#8B2CF5] px-6 py-2.5 text-sm font-semibold text-white shadow-md shadow-purple-600/25 transition hover:-translate-y-0.5 hover:bg-[#7A1FE2]"
                 >
                   <ShoppingCart className="h-4 w-4" />
                   เลือกซื้อไอดีเลย
-                </motion.a>
+                </a>
               </div>
 
               <div className="relative">
                 <MeltableSnowCap
                   isDarkMode={isDarkMode}
-                  height={10}
+                  height={9}
                   insetClass="left-2.5 right-2.5 -top-[7px]"
                   meltRadius={36}
                 />
-                <motion.button
-                  whileHover={{ scale: 1.03, y: -1 }}
-                  whileTap={{ scale: 0.97 }}
-                  className={`flex items-center gap-2 rounded-xl border px-6 py-2.5 text-sm font-medium transition ${
+                <button
+                  className={`flex items-center gap-2 rounded-xl border px-6 py-2.5 text-sm font-medium transition hover:-translate-y-0.5 ${
                     isDarkMode
                       ? "border-white/10 bg-[#14131A] text-white hover:border-purple-500/40 hover:bg-[#1B1924]"
                       : "border-slate-200 bg-white text-slate-800 shadow-sm hover:border-purple-400 hover:bg-purple-50"
@@ -1858,29 +1639,24 @@ export default function HomePage() {
                 >
                   <CreditCard className="h-4 w-4 text-purple-500" />
                   เติมเงินเข้าระบบ
-                </motion.button>
+                </button>
               </div>
             </div>
-          </motion.div>
+          </div>
 
           {/* แถบสถิติ 4 ช่อง */}
-          <motion.div
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.55, delay: 0.12, ease: "easeOut" }}
-            className="relative mx-auto mt-9 max-w-4xl"
-          >
+          <div className="relative mx-auto mt-9 max-w-4xl">
             <MeltableSnowCap
               isDarkMode={isDarkMode}
-              height={12}
-              insetClass="left-5 right-5 -top-[9px]"
+              height={10}
+              insetClass="left-5 right-5 -top-[8px]"
               meltRadius={50}
             />
             <div
-              className={`rounded-2xl border px-2 py-5 backdrop-blur-md transition-colors duration-500 ${
+              className={`rounded-2xl border px-2 py-5 ${
                 isDarkMode
-                  ? "border-white/10 bg-[#100F16]/85 shadow-xl"
-                  : "border-slate-200/90 bg-white/90 shadow-lg shadow-purple-900/5"
+                  ? "border-white/10 bg-[#100F16]/95 shadow-lg"
+                  : "border-slate-200 bg-white shadow-md shadow-purple-900/5"
               }`}
             >
               <div
@@ -1891,10 +1667,8 @@ export default function HomePage() {
                 {stats.map((stat, idx) => {
                   const Icon = stat.icon;
                   return (
-                    <motion.div
+                    <div
                       key={idx}
-                      whileHover={{ y: -2 }}
-                      transition={{ type: "spring", stiffness: 350, damping: 20 }}
                       className="flex flex-col items-center justify-center px-4 py-2 sm:py-1"
                     >
                       <span className={`text-2xl font-extrabold tracking-tight sm:text-3xl ${isDarkMode ? "text-white" : "text-slate-900"}`}>
@@ -1904,30 +1678,30 @@ export default function HomePage() {
                         <Icon className={`h-3.5 w-3.5 ${stat.accent}`} />
                         <span>{stat.label}</span>
                       </div>
-                    </motion.div>
+                    </div>
                   );
                 })}
               </div>
             </div>
-          </motion.div>
+          </div>
         </div>
       </section>
 
       {/* Main Content */}
       <main id="products" className="relative z-10 mx-auto max-w-7xl px-4 pt-8 pb-24 sm:px-6">
-        {/* กล่องเลือกตัวละคร + หิมะเกาะด้านบน */}
+        {/* กล่องเลือกตัวละคร */}
         <div className="relative">
           <MeltableSnowCap
             isDarkMode={isDarkMode}
-            height={14}
-            insetClass="left-5 right-5 -top-[10px]"
-            meltRadius={58}
+            height={12}
+            insetClass="left-5 right-5 -top-[9px]"
+            meltRadius={56}
           />
           <section
-            className={`relative overflow-hidden rounded-2xl border px-4 pt-4 pb-8 backdrop-blur-md transition-colors duration-500 sm:px-6 ${
+            className={`relative overflow-hidden rounded-2xl border px-4 pt-4 pb-8 sm:px-6 ${
               isDarkMode
-                ? "border-purple-500/20 bg-gradient-to-b from-[#13111C]/95 to-[#0C0A12]/95 shadow-xl"
-                : "border-purple-200/80 bg-white/90 shadow-lg shadow-purple-900/5"
+                ? "border-purple-500/20 bg-gradient-to-b from-[#13111C] to-[#0C0A12] shadow-lg"
+                : "border-purple-200/80 bg-white shadow-md shadow-purple-900/5"
             }`}
           >
             <div className="relative z-10 flex flex-wrap items-center justify-between gap-2">
@@ -1954,7 +1728,7 @@ export default function HomePage() {
                       setSelectedCharacters([]);
                       setCurrentPage(1);
                     }}
-                    className="inline-flex items-center gap-1 rounded-lg border border-rose-500/30 bg-rose-500/15 px-2.5 py-1 text-xs font-medium text-rose-500 transition hover:bg-rose-500/25"
+                    className="inline-flex items-center gap-1 rounded-lg border border-rose-500/30 bg-rose-500/15 px-2.5 py-1 text-xs font-medium text-rose-500 hover:bg-rose-500/25"
                   >
                     <RotateCcw className="h-3 w-3" />
                     ล้างตัวเลือก
@@ -1973,20 +1747,17 @@ export default function HomePage() {
               {RANGER_CHARACTERS.map((char, charIdx) => {
                 const isSelected = selectedCharacters.includes(char.name);
                 return (
-                  <motion.button
+                  <button
                     key={char.id}
-                    whileHover={{ y: -3, scale: 1.02 }}
-                    whileTap={{ scale: 0.96 }}
-                    transition={{ type: "spring", stiffness: 380, damping: 24 }}
                     onClick={() => toggleCharacter(char.name)}
-                    className={`group relative flex flex-col items-center justify-between overflow-hidden rounded-xl border p-3 transition-colors duration-200 ${
+                    className={`group relative flex flex-col items-center justify-between overflow-hidden rounded-xl border p-3 transition-transform duration-200 hover:-translate-y-0.5 active:scale-95 ${
                       isSelected
                         ? isDarkMode
-                          ? "border-purple-400 bg-[#231938] shadow-[0_0_20px_rgba(139,44,245,0.4)]"
-                          : "border-purple-500 bg-purple-100/80 shadow-[0_6px_18px_rgba(139,44,245,0.2)]"
+                          ? "border-purple-400 bg-[#231938] shadow-[0_0_16px_rgba(139,44,245,0.35)]"
+                          : "border-purple-500 bg-purple-100/80 shadow-[0_4px_14px_rgba(139,44,245,0.18)]"
                         : isDarkMode
-                        ? "border-white/10 bg-[#161420]/90 hover:border-purple-500/50 hover:bg-[#1C1929]"
-                        : "border-slate-200 bg-slate-50/80 hover:border-purple-400 hover:bg-white"
+                        ? "border-white/10 bg-[#161420] hover:border-purple-500/50 hover:bg-[#1C1929]"
+                        : "border-slate-200 bg-slate-50 hover:border-purple-400 hover:bg-white"
                     }`}
                   >
                     <span
@@ -1997,13 +1768,13 @@ export default function HomePage() {
                     />
 
                     <div
-                      className={`pointer-events-none absolute inset-0 bg-gradient-to-b ${char.aura} opacity-0 transition-opacity duration-300 group-hover:opacity-100 ${
+                      className={`pointer-events-none absolute inset-0 bg-gradient-to-b ${char.aura} opacity-0 transition-opacity duration-200 group-hover:opacity-100 ${
                         isSelected ? "opacity-100" : ""
                       }`}
                     />
 
                     <div
-                      className={`absolute top-2 right-2 z-10 flex h-4 w-4 items-center justify-center rounded border transition ${
+                      className={`absolute top-2 right-2 z-10 flex h-4 w-4 items-center justify-center rounded border ${
                         isSelected
                           ? "border-purple-300 bg-[#8B2CF5] text-white"
                           : isDarkMode
@@ -2018,9 +1789,9 @@ export default function HomePage() {
                       <img
                         src={char.image}
                         alt={char.name}
-                        className="h-16 w-16 object-contain drop-shadow-[0_6px_8px_rgba(0,0,0,0.45)] transition-transform duration-300 group-hover:scale-110"
+                        className="h-16 w-16 object-contain drop-shadow-[0_4px_6px_rgba(0,0,0,0.4)] transition-transform duration-200 group-hover:scale-105"
                       />
-                      <div className={`-mt-1 h-2 w-12 rounded-full blur-[1px] ${isDarkMode ? "bg-black/75" : "bg-slate-400/40"}`} />
+                      <div className={`-mt-1 h-2 w-12 rounded-full ${isDarkMode ? "bg-black/65" : "bg-slate-400/35"}`} />
                     </div>
 
                     <span
@@ -2036,7 +1807,7 @@ export default function HomePage() {
                     >
                       {char.name}
                     </span>
-                  </motion.button>
+                  </button>
                 );
               })}
             </div>
@@ -2044,7 +1815,7 @@ export default function HomePage() {
             <svg
               viewBox="0 0 1200 100"
               preserveAspectRatio="none"
-              className={`pointer-events-none absolute right-0 bottom-0 left-0 h-6 w-full transition-colors duration-500 ${
+              className={`pointer-events-none absolute right-0 bottom-0 left-0 h-6 w-full ${
                 isDarkMode ? "text-[#181426]" : "text-purple-100"
               }`}
             >
@@ -2068,21 +1839,14 @@ export default function HomePage() {
                 <button
                   key={category}
                   onClick={() => handleCategoryChange(category)}
-                  className={`relative rounded-xl px-4 py-2 text-xs font-semibold transition-colors sm:text-sm ${
+                  className={`rounded-xl px-4 py-2 text-xs font-semibold sm:text-sm ${
                     isSelected
-                      ? "text-white"
+                      ? "bg-[#8B2CF5] text-white shadow-md shadow-purple-600/25"
                       : isDarkMode
-                      ? "border border-white/10 bg-[#121117]/90 text-slate-300 hover:border-purple-500/40 hover:text-white"
-                      : "border border-slate-200 bg-white/90 text-slate-700 hover:border-purple-400 hover:text-purple-700"
+                      ? "border border-white/10 bg-[#121117] text-slate-300 hover:border-purple-500/40 hover:text-white"
+                      : "border border-slate-200 bg-white text-slate-700 hover:border-purple-400 hover:text-purple-700"
                   }`}
                 >
-                  {isSelected && (
-                    <motion.span
-                      layoutId="activeCategoryPill"
-                      transition={{ type: "spring", stiffness: 380, damping: 28 }}
-                      className="absolute inset-0 -z-10 rounded-xl bg-[#8B2CF5] shadow-lg shadow-purple-600/30"
-                    />
-                  )}
                   {category}
                 </button>
               );
@@ -2096,10 +1860,10 @@ export default function HomePage() {
                 value={sortOrder}
                 onChange={(e) => handleSortChange(e.target.value as SortOption)}
                 aria-label="เรียงลำดับราคา"
-                className={`w-full cursor-pointer appearance-none rounded-xl border py-2 pr-9 pl-9 text-xs font-semibold transition-colors focus:border-purple-500 focus:outline-none sm:w-auto sm:text-sm ${
+                className={`w-full cursor-pointer appearance-none rounded-xl border py-2 pr-9 pl-9 text-xs font-semibold focus:border-purple-500 focus:outline-none sm:w-auto sm:text-sm ${
                   isDarkMode
-                    ? "border-white/10 bg-[#121117]/90 text-slate-200 hover:border-purple-500/40"
-                    : "border-slate-200 bg-white/90 text-slate-700 shadow-sm hover:border-purple-400"
+                    ? "border-white/10 bg-[#121117] text-slate-200 hover:border-purple-500/40"
+                    : "border-slate-200 bg-white text-slate-700 shadow-sm hover:border-purple-400"
                 }`}
               >
                 <option value="default" className={isDarkMode ? "bg-[#14131B] text-white" : "bg-white text-slate-900"}>
@@ -2122,10 +1886,10 @@ export default function HomePage() {
                 placeholder="ค้นหารหัส #LR-999 หรือชื่อตัว..."
                 value={searchQuery}
                 onChange={(e) => handleSearchChange(e.target.value)}
-                className={`w-full rounded-xl border py-2 pr-4 pl-10 text-sm transition-colors focus:border-purple-500 focus:outline-none ${
+                className={`w-full rounded-xl border py-2 pr-4 pl-10 text-sm focus:border-purple-500 focus:outline-none ${
                   isDarkMode
-                    ? "border-white/10 bg-[#121117]/90 text-white placeholder-slate-500"
-                    : "border-slate-200 bg-white/90 text-slate-900 placeholder-slate-400 shadow-sm"
+                    ? "border-white/10 bg-[#121117] text-white placeholder-slate-500"
+                    : "border-slate-200 bg-white text-slate-900 placeholder-slate-400 shadow-sm"
                 }`}
               />
             </div>
@@ -2134,11 +1898,9 @@ export default function HomePage() {
 
         {/* รายการสินค้าแบบแถวแนวนอน */}
         {sortedProducts.length === 0 ? (
-          <motion.div
-            initial={{ opacity: 0, scale: 0.98 }}
-            animate={{ opacity: 1, scale: 1 }}
+          <div
             className={`mt-6 rounded-2xl border py-12 text-center ${
-              isDarkMode ? "border-white/10 bg-[#111015]/90" : "border-slate-200 bg-white/90"
+              isDarkMode ? "border-white/10 bg-[#111015]" : "border-slate-200 bg-white"
             }`}
           >
             <p className={`text-sm font-semibold ${isDarkMode ? "text-slate-300" : "text-slate-700"}`}>
@@ -2156,299 +1918,276 @@ export default function HomePage() {
             >
               แสดงไอดีทั้งหมด
             </button>
-          </motion.div>
+          </div>
         ) : (
           <>
             <div className="mt-7 flex flex-col gap-5">
-              <AnimatePresence mode="popLayout">
-                {paginatedProducts.map((product, index) => {
-                  const isSold = product.stock === 0;
-                  return (
-                    <motion.div
-                      layout
-                      key={product.id}
-                      initial={{ opacity: 0, y: 16 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      exit={{ opacity: 0, scale: 0.97 }}
-                      transition={{
-                        type: "spring",
-                        stiffness: 320,
-                        damping: 26,
-                        delay: index * 0.03,
-                      }}
-                      className={`group relative flex flex-col justify-between gap-4 rounded-2xl border p-4 backdrop-blur-md transition-all duration-300 lg:flex-row lg:items-center lg:px-6 lg:py-4 ${
-                        isSold
-                          ? isDarkMode
-                            ? "border-white/5 bg-[#111017]/60 opacity-60"
-                            : "border-slate-200/70 bg-white/60 opacity-60"
-                          : isDarkMode
-                          ? "border-white/10 bg-gradient-to-r from-[#13111C]/95 via-[#111017]/95 to-[#14121E]/95 hover:z-20 hover:translate-x-1 hover:border-purple-500/60 hover:shadow-[0_0_32px_rgba(139,44,245,0.24)]"
-                          : "border-slate-200/90 bg-white/95 shadow-sm hover:z-20 hover:translate-x-1 hover:border-purple-400 hover:shadow-[0_12px_32px_rgba(139,44,245,0.14)]"
-                      }`}
-                    >
-                      {/* หิมะเกาะด้านบนการ์ดสินค้า (ละลายเมื่อเมาส์ชี้แล้วค่อยๆ เกาะตัวกลับมาใหม่) */}
-                      <MeltableSnowCap
-                        isDarkMode={isDarkMode}
-                        height={11}
-                        insetClass="left-4 right-4 -top-[8px]"
-                        meltRadius={52}
-                      />
+              {paginatedProducts.map((product, index) => {
+                const isSold = product.stock === 0;
+                return (
+                  <div
+                    key={product.id}
+                    className={`group relative flex flex-col justify-between gap-4 rounded-2xl border p-4 transition-transform duration-200 lg:flex-row lg:items-center lg:px-6 lg:py-4 ${
+                      isSold
+                        ? isDarkMode
+                          ? "border-white/5 bg-[#111017]/60 opacity-60"
+                          : "border-slate-200/70 bg-white/60 opacity-60"
+                        : isDarkMode
+                        ? "border-white/10 bg-gradient-to-r from-[#13111C] via-[#111017] to-[#14121E] hover:z-20 hover:translate-x-1 hover:border-purple-500/60 hover:shadow-[0_6px_24px_rgba(139,44,245,0.2)]"
+                        : "border-slate-200 bg-white shadow-sm hover:z-20 hover:translate-x-1 hover:border-purple-400 hover:shadow-[0_10px_24px_rgba(139,44,245,0.12)]"
+                    }`}
+                  >
+                    {/* หิมะเกาะด้านบนการ์ดสินค้า */}
+                    <MeltableSnowCap
+                      isDarkMode={isDarkMode}
+                      height={10}
+                      insetClass="left-4 right-4 -top-[8px]"
+                      meltRadius={52}
+                    />
 
-                      {/* แสงปาดทั้งการ์ดสินค้าเป็นช่วงๆ + แสงเรืองด้านซ้าย */}
-                      <div className="pointer-events-none absolute inset-0 overflow-hidden rounded-2xl">
-                        {!isSold && (
-                          <>
-                            <span
-                              style={{ animationDelay: `${index * 1.1}s` }}
-                              className={`animate-sheen-card absolute inset-y-0 -left-full w-1/3 bg-gradient-to-r from-transparent ${
-                                isDarkMode ? "via-purple-400/12" : "via-purple-500/10"
-                              } to-transparent`}
-                            />
-                            <span className="absolute top-1/2 left-0 h-0 w-1 -translate-y-1/2 rounded-r-full bg-gradient-to-b from-violet-400 via-purple-500 to-fuchsia-500 transition-all duration-300 group-hover:h-3/4" />
-                          </>
-                        )}
-                        <div className="absolute -left-10 h-32 w-40 rounded-full bg-purple-600/15 opacity-0 blur-2xl transition-opacity duration-300 group-hover:opacity-100" />
-                      </div>
+                    {/* แสงปาดทั้งการ์ดสินค้าเป็นช่วงๆ + แสงเรืองด้านซ้าย */}
+                    <div className="pointer-events-none absolute inset-0 overflow-hidden rounded-2xl">
+                      {!isSold && (
+                        <>
+                          <span
+                            style={{ animationDelay: `${index * 1.1}s` }}
+                            className={`animate-sheen-card absolute inset-y-0 -left-full w-1/3 bg-gradient-to-r from-transparent ${
+                              isDarkMode ? "via-purple-400/12" : "via-purple-500/10"
+                            } to-transparent`}
+                          />
+                          <span className="absolute top-1/2 left-0 h-0 w-1 -translate-y-1/2 rounded-r-full bg-gradient-to-b from-violet-400 via-purple-500 to-fuchsia-500 transition-all duration-200 group-hover:h-3/4" />
+                        </>
+                      )}
+                    </div>
 
-                      <div className="relative z-10 flex flex-col gap-4 sm:flex-row sm:items-center">
-                        {/* รหัสไอดี + ป้ายโล่เลเวลสีเหลืองพร้อมแสงปาด */}
-                        <div
-                          className={`flex items-center gap-3 sm:w-28 sm:flex-col sm:items-center sm:justify-center sm:gap-1.5 sm:border-r sm:pr-4 ${
-                            isDarkMode ? "sm:border-white/10" : "sm:border-slate-200"
+                    <div className="relative z-10 flex flex-col gap-4 sm:flex-row sm:items-center">
+                      {/* รหัสไอดี + ป้ายโล่เลเวลสีเหลืองพร้อมแสงปาด */}
+                      <div
+                        className={`flex items-center gap-3 sm:w-28 sm:flex-col sm:items-center sm:justify-center sm:gap-1.5 sm:border-r sm:pr-4 ${
+                          isDarkMode ? "sm:border-white/10" : "sm:border-slate-200"
+                        }`}
+                      >
+                        <span
+                          className={`rounded-lg border px-2.5 py-0.5 font-mono text-xs font-extrabold tracking-wider ${
+                            isDarkMode
+                              ? "border-purple-400/30 bg-[#1E192E] text-purple-300"
+                              : "border-purple-200 bg-purple-50 text-purple-700"
                           }`}
                         >
+                          {product.code}
+                        </span>
+
+                        <RangerLevelBadge
+                          level={product.level}
+                          expPercent={product.expPercent}
+                          delayIndex={index}
+                        />
+                      </div>
+
+                      {/* กรอบตัวละครพร้อมแสงปาด */}
+                      <div className="flex flex-wrap items-center gap-2.5">
+                        {product.characters.map((charName, idx) => {
+                          const charData = RANGER_CHARACTERS.find((c) => c.name === charName);
+                          const isHighlighted = selectedCharacters.includes(charName);
+                          if (!charData) return null;
+
+                          return (
+                            <div
+                              key={idx}
+                              className={`group/char relative flex h-[94px] w-[86px] flex-col items-center justify-between rounded-xl border px-1.5 py-2 transition-transform duration-150 ${
+                                isHighlighted
+                                  ? isDarkMode
+                                    ? "border-purple-400 bg-[#261B3E] shadow-[0_0_12px_rgba(168,85,247,0.4)]"
+                                    : "border-purple-500 bg-purple-100"
+                                  : isDarkMode
+                                  ? "border-white/10 bg-[#181624] hover:z-30 hover:-translate-y-1 hover:border-purple-400 hover:bg-[#221D34]"
+                                  : "border-slate-200 bg-slate-50 hover:z-30 hover:-translate-y-1 hover:border-purple-400 hover:bg-purple-50/50"
+                              }`}
+                            >
+                              <div className="pointer-events-none absolute inset-0 overflow-hidden rounded-xl">
+                                <span
+                                  style={{ animationDelay: `${(index * 0.9 + idx * 0.45) % 4.5}s` }}
+                                  className={`animate-sheen-char absolute inset-y-0 -left-full w-2/3 bg-gradient-to-r from-transparent ${
+                                    isDarkMode ? "via-white/20" : "via-white/85"
+                                  } to-transparent`}
+                                />
+                              </div>
+
+                              <div
+                                className={`pointer-events-none absolute -top-10 left-1/2 z-50 -translate-x-1/2 scale-90 whitespace-nowrap rounded-lg border px-3 py-1.5 text-xs font-bold opacity-0 shadow-lg transition-all duration-150 group-hover/char:scale-100 group-hover/char:opacity-100 ${
+                                  isDarkMode
+                                    ? "border-purple-400/50 bg-[#1B152B] text-white"
+                                    : "border-purple-300 bg-slate-900 text-white"
+                                }`}
+                              >
+                                {charData.name}
+                                <span
+                                  className={`absolute -bottom-1 left-1/2 h-2 w-2 -translate-x-1/2 rotate-45 border-r border-b ${
+                                    isDarkMode ? "border-purple-400/50 bg-[#1B152B]" : "border-purple-300 bg-slate-900"
+                                  }`}
+                                />
+                              </div>
+
+                              <div className="relative z-10 flex flex-col items-center">
+                                <img
+                                  src={charData.image}
+                                  alt={charData.name}
+                                  className="h-14 w-14 object-contain drop-shadow-[0_4px_5px_rgba(0,0,0,0.4)] transition-transform duration-200 group-hover/char:scale-105"
+                                />
+                                <div className={`-mt-1 h-1.5 w-10 rounded-full ${isDarkMode ? "bg-black/70" : "bg-slate-400/35"}`} />
+                              </div>
+
+                              <span
+                                className={`relative z-10 w-full truncate text-center text-[10px] font-medium ${
+                                  isDarkMode
+                                    ? "text-slate-300 group-hover/char:text-purple-200"
+                                    : "text-slate-700 group-hover/char:text-purple-700"
+                                }`}
+                              >
+                                {charData.shortName}
+                              </span>
+                            </div>
+                          );
+                        })}
+                      </div>
+
+                      {/* รายละเอียดสินค้า */}
+                      <div className="min-w-0 flex-1 lg:pl-2">
+                        <div className="flex flex-wrap items-center gap-2">
                           <span
-                            className={`rounded-lg border px-2.5 py-0.5 font-mono text-xs font-extrabold tracking-wider shadow-inner ${
+                            className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[10px] font-bold uppercase ${
+                              isSold
+                                ? isDarkMode
+                                  ? "bg-zinc-800 text-zinc-400"
+                                  : "bg-slate-200 text-slate-500"
+                                : isDarkMode
+                                ? "border border-purple-500/30 bg-purple-500/20 text-purple-300"
+                                : "border border-purple-200 bg-purple-100 text-purple-700"
+                            }`}
+                          >
+                            {!isSold && <Flame className="h-3 w-3 text-fuchsia-500" />}
+                            {product.badge}
+                          </span>
+                          <span className={`text-xs ${isDarkMode ? "text-slate-400" : "text-slate-500"}`}>
+                            {product.category}
+                          </span>
+                        </div>
+
+                        <h3
+                          className={`mt-1 truncate text-sm font-bold sm:text-base ${
+                            isDarkMode
+                              ? "text-white group-hover:text-purple-300"
+                              : "text-slate-900 group-hover:text-purple-700"
+                          }`}
+                        >
+                          {product.title}
+                        </h3>
+
+                        <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
+                          <span
+                            className={`inline-flex items-center gap-1.5 rounded-lg border px-2 py-1 font-semibold ${
                               isDarkMode
-                                ? "border-purple-400/30 bg-[#1E192E] text-purple-300"
+                                ? "border-rose-500/25 bg-rose-500/10 text-rose-200"
+                                : "border-rose-200 bg-rose-50 text-rose-700"
+                            }`}
+                          >
+                            <img src={RUBY_ICON} alt="Ruby" className="h-4 w-4 object-contain" />
+                            <span>{product.rubies}</span>
+                          </span>
+
+                          <span
+                            className={`inline-flex items-center gap-1.5 rounded-lg border px-2 py-1 font-semibold ${
+                              isDarkMode
+                                ? "border-amber-500/25 bg-amber-500/10 text-amber-200"
+                                : "border-amber-200 bg-amber-50 text-amber-800"
+                            }`}
+                          >
+                            <img src={TICKET_ICON} alt="Ticket" className="h-4 w-4 object-contain" />
+                            <span>{product.tickets} ใบ</span>
+                          </span>
+
+                          <span
+                            className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 font-medium ${
+                              isDarkMode
+                                ? "border-purple-500/20 bg-purple-500/10 text-violet-300"
                                 : "border-purple-200 bg-purple-50 text-purple-700"
                             }`}
                           >
-                            {product.code}
+                            <Shield className="h-3.5 w-3.5" />
+                            <span>{product.gears}</span>
                           </span>
-
-                          <RangerLevelBadge
-                            level={product.level}
-                            expPercent={product.expPercent}
-                            delayIndex={index}
-                          />
-                        </div>
-
-                        {/* กรอบตัวละครพร้อมแสงปาดเป็นช่วงๆ */}
-                        <div className="flex flex-wrap items-center gap-2.5">
-                          {product.characters.map((charName, idx) => {
-                            const charData = RANGER_CHARACTERS.find((c) => c.name === charName);
-                            const isHighlighted = selectedCharacters.includes(charName);
-                            if (!charData) return null;
-
-                            return (
-                              <div
-                                key={idx}
-                                className={`group/char relative flex h-[94px] w-[86px] flex-col items-center justify-between rounded-xl border px-1.5 py-2 transition-all duration-200 ${
-                                  isHighlighted
-                                    ? isDarkMode
-                                      ? "border-purple-400 bg-[#261B3E] shadow-[0_0_15px_rgba(168,85,247,0.45)]"
-                                      : "border-purple-500 bg-purple-100 shadow-[0_4px_12px_rgba(139,44,245,0.2)]"
-                                    : isDarkMode
-                                    ? "border-white/10 bg-[#181624] hover:z-30 hover:-translate-y-1 hover:border-purple-400 hover:bg-[#221D34]"
-                                    : "border-slate-200 bg-slate-50 hover:z-30 hover:-translate-y-1 hover:border-purple-400 hover:bg-purple-50/50"
-                                }`}
-                              >
-                                <div className="pointer-events-none absolute inset-0 overflow-hidden rounded-xl">
-                                  <span
-                                    style={{ animationDelay: `${(index * 0.9 + idx * 0.45) % 4.5}s` }}
-                                    className={`animate-sheen-char absolute inset-y-0 -left-full w-2/3 bg-gradient-to-r from-transparent ${
-                                      isDarkMode ? "via-white/20" : "via-white/85"
-                                    } to-transparent`}
-                                  />
-                                </div>
-
-                                <div
-                                  className={`pointer-events-none absolute -top-10 left-1/2 z-50 -translate-x-1/2 scale-90 whitespace-nowrap rounded-lg border px-3 py-1.5 text-xs font-bold opacity-0 shadow-xl transition-all duration-150 group-hover/char:scale-100 group-hover/char:opacity-100 ${
-                                    isDarkMode
-                                      ? "border-purple-400/50 bg-[#1B152B] text-white"
-                                      : "border-purple-300 bg-slate-900 text-white"
-                                  }`}
-                                >
-                                  {charData.name}
-                                  <span
-                                    className={`absolute -bottom-1 left-1/2 h-2 w-2 -translate-x-1/2 rotate-45 border-r border-b ${
-                                      isDarkMode ? "border-purple-400/50 bg-[#1B152B]" : "border-purple-300 bg-slate-900"
-                                    }`}
-                                  />
-                                </div>
-
-                                <div className="relative z-10 flex flex-col items-center">
-                                  <img
-                                    src={charData.image}
-                                    alt={charData.name}
-                                    className="h-14 w-14 object-contain drop-shadow-[0_5px_7px_rgba(0,0,0,0.45)] transition-transform duration-300 group-hover/char:scale-110"
-                                  />
-                                  <div className={`-mt-1 h-1.5 w-10 rounded-full blur-[0.5px] ${isDarkMode ? "bg-black/80" : "bg-slate-400/40"}`} />
-                                </div>
-
-                                <span
-                                  className={`relative z-10 w-full truncate text-center text-[10px] font-medium ${
-                                    isDarkMode
-                                      ? "text-slate-300 group-hover/char:text-purple-200"
-                                      : "text-slate-700 group-hover/char:text-purple-700"
-                                  }`}
-                                >
-                                  {charData.shortName}
-                                </span>
-                              </div>
-                            );
-                          })}
-                        </div>
-
-                        {/* รายละเอียดสินค้า + ไอคอน Ruby และ ตั๋วกาชา */}
-                        <div className="min-w-0 flex-1 lg:pl-2">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span
-                              className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[10px] font-bold uppercase ${
-                                isSold
-                                  ? isDarkMode
-                                    ? "bg-zinc-800 text-zinc-400"
-                                    : "bg-slate-200 text-slate-500"
-                                  : isDarkMode
-                                  ? "border border-purple-500/30 bg-purple-500/20 text-purple-300"
-                                  : "border border-purple-200 bg-purple-100 text-purple-700"
-                              }`}
-                            >
-                              {!isSold && <Flame className="h-3 w-3 text-fuchsia-500" />}
-                              {product.badge}
-                            </span>
-                            <span className={`text-xs ${isDarkMode ? "text-slate-400" : "text-slate-500"}`}>
-                              {product.category}
-                            </span>
-                          </div>
-
-                          <h3
-                            className={`mt-1 truncate text-sm font-bold transition-colors sm:text-base ${
-                              isDarkMode
-                                ? "text-white group-hover:text-purple-300"
-                                : "text-slate-900 group-hover:text-purple-700"
-                            }`}
-                          >
-                            {product.title}
-                          </h3>
-
-                          <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
-                            <span
-                              className={`inline-flex items-center gap-1.5 rounded-lg border px-2 py-1 font-semibold ${
-                                isDarkMode
-                                  ? "border-rose-500/25 bg-rose-500/10 text-rose-200"
-                                  : "border-rose-200 bg-rose-50 text-rose-700"
-                              }`}
-                            >
-                              <img
-                                src={RUBY_ICON}
-                                alt="Ruby"
-                                className="h-4 w-4 object-contain drop-shadow"
-                              />
-                              <span>{product.rubies}</span>
-                            </span>
-
-                            <span
-                              className={`inline-flex items-center gap-1.5 rounded-lg border px-2 py-1 font-semibold ${
-                                isDarkMode
-                                  ? "border-amber-500/25 bg-amber-500/10 text-amber-200"
-                                  : "border-amber-200 bg-amber-50 text-amber-800"
-                              }`}
-                            >
-                              <img
-                                src={TICKET_ICON}
-                                alt="Ticket"
-                                className="h-4 w-4 object-contain drop-shadow"
-                              />
-                              <span>{product.tickets} ใบ</span>
-                            </span>
-
-                            <span
-                              className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 font-medium ${
-                                isDarkMode
-                                  ? "border-purple-500/20 bg-purple-500/10 text-violet-300"
-                                  : "border-purple-200 bg-purple-50 text-purple-700"
-                              }`}
-                            >
-                              <Shield className="h-3.5 w-3.5" />
-                              <span>{product.gears}</span>
-                            </span>
-                          </div>
                         </div>
                       </div>
+                    </div>
 
-                      {/* ราคาและปุ่มสั่งซื้อพร้อมแสงปาด */}
-                      <div
-                        className={`relative z-10 flex items-center justify-between gap-5 border-t pt-3 lg:justify-end lg:border-t-0 lg:pt-0 ${
-                          isDarkMode ? "border-white/10" : "border-slate-100"
-                        }`}
-                      >
-                        <div className="text-left lg:text-right">
-                          <div className="flex items-baseline gap-1.5 lg:justify-end">
-                            <span className={`text-2xl font-extrabold tracking-tight ${isDarkMode ? "text-white" : "text-slate-900"}`}>
-                              {product.price.toLocaleString()}
-                            </span>
-                            <span className={`text-xs font-medium ${isDarkMode ? "text-slate-400" : "text-slate-500"}`}>
-                              บาท
-                            </span>
-                          </div>
-
-                          <div className="mt-0.5 flex items-center gap-1.5 text-xs lg:justify-end">
-                            {isSold ? (
-                              <span className="font-medium text-rose-500">สินค้าหมดแล้ว</span>
-                            ) : (
-                              <>
-                                <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-500" />
-                                <span className={isDarkMode ? "text-slate-400" : "text-slate-500"}>
-                                  มีสินค้า <strong className="font-semibold text-emerald-500">({product.stock} ชิ้น)</strong>
-                                </span>
-                              </>
-                            )}
-                          </div>
+                    {/* ราคาและปุ่มสั่งซื้อ */}
+                    <div
+                      className={`relative z-10 flex items-center justify-between gap-5 border-t pt-3 lg:justify-end lg:border-t-0 lg:pt-0 ${
+                        isDarkMode ? "border-white/10" : "border-slate-100"
+                      }`}
+                    >
+                      <div className="text-left lg:text-right">
+                        <div className="flex items-baseline gap-1.5 lg:justify-end">
+                          <span className={`text-2xl font-extrabold tracking-tight ${isDarkMode ? "text-white" : "text-slate-900"}`}>
+                            {product.price.toLocaleString()}
+                          </span>
+                          <span className={`text-xs font-medium ${isDarkMode ? "text-slate-400" : "text-slate-500"}`}>
+                            บาท
+                          </span>
                         </div>
 
-                        <motion.button
-                          whileHover={isSold ? undefined : { scale: 1.04 }}
-                          whileTap={isSold ? undefined : { scale: 0.95 }}
-                          disabled={isSold}
-                          onClick={() => setSelectedProduct(product)}
-                          className={`group/btn relative overflow-hidden rounded-xl px-5 py-3 text-sm font-semibold transition-all duration-200 ${
-                            isSold
-                              ? isDarkMode
-                                ? "cursor-not-allowed bg-zinc-800/80 text-zinc-500"
-                                : "cursor-not-allowed bg-slate-200 text-slate-400"
-                              : "bg-gradient-to-r from-[#8B2CF5] to-[#A855F7] text-white shadow-lg shadow-purple-600/30 hover:brightness-110"
-                          }`}
-                        >
-                          {!isSold && (
+                        <div className="mt-0.5 flex items-center gap-1.5 text-xs lg:justify-end">
+                          {isSold ? (
+                            <span className="font-medium text-rose-500">สินค้าหมดแล้ว</span>
+                          ) : (
                             <>
-                              <span
-                                style={{ animationDelay: `${index * 0.75}s` }}
-                                className="animate-sheen-button pointer-events-none absolute inset-y-0 -left-full w-2/3 bg-gradient-to-r from-transparent via-white/40 to-transparent"
-                              />
-                              <span className="pointer-events-none absolute inset-0 -translate-x-full bg-gradient-to-r from-transparent via-white/30 to-transparent transition-transform duration-700 group-hover/btn:translate-x-full" />
+                              <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                              <span className={isDarkMode ? "text-slate-400" : "text-slate-500"}>
+                                มีสินค้า <strong className="font-semibold text-emerald-500">({product.stock} ชิ้น)</strong>
+                              </span>
                             </>
                           )}
-                          <span className="relative z-10 flex items-center gap-2 whitespace-nowrap">
-                            <ShoppingCart className="h-4 w-4" />
-                            <span>{isSold ? "สินค้าหมด" : "ซื้อสินค้านี้"}</span>
-                          </span>
-                        </motion.button>
+                        </div>
                       </div>
-                    </motion.div>
-                  );
-                })}
-              </AnimatePresence>
+
+                      <button
+                        disabled={isSold}
+                        onClick={() => setSelectedProduct(product)}
+                        className={`group/btn relative overflow-hidden rounded-xl px-5 py-3 text-sm font-semibold transition-transform active:scale-95 ${
+                          isSold
+                            ? isDarkMode
+                              ? "cursor-not-allowed bg-zinc-800/80 text-zinc-500"
+                              : "cursor-not-allowed bg-slate-200 text-slate-400"
+                            : "bg-gradient-to-r from-[#8B2CF5] to-[#A855F7] text-white shadow-md shadow-purple-600/25 hover:brightness-110"
+                        }`}
+                      >
+                        {!isSold && (
+                          <>
+                            <span
+                              style={{ animationDelay: `${index * 0.75}s` }}
+                              className="animate-sheen-button pointer-events-none absolute inset-y-0 -left-full w-2/3 bg-gradient-to-r from-transparent via-white/40 to-transparent"
+                            />
+                            <span className="pointer-events-none absolute inset-0 -translate-x-full bg-gradient-to-r from-transparent via-white/30 to-transparent transition-transform duration-500 group-hover/btn:translate-x-full" />
+                          </>
+                        )}
+                        <span className="relative z-10 flex items-center gap-2 whitespace-nowrap">
+                          <ShoppingCart className="h-4 w-4" />
+                          <span>{isSold ? "สินค้าหมด" : "ซื้อสินค้านี้"}</span>
+                        </span>
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
             </div>
 
             {/* แถบเปลี่ยนหน้า */}
             {totalPages > 1 && (
               <div
-                className={`mt-7 flex flex-col items-center justify-between gap-3 rounded-2xl border px-4 py-3.5 backdrop-blur-md sm:flex-row ${
+                className={`mt-7 flex flex-col items-center justify-between gap-3 rounded-2xl border px-4 py-3.5 sm:flex-row ${
                   isDarkMode
-                    ? "border-white/10 bg-[#111018]/85"
-                    : "border-slate-200/90 bg-white/90 shadow-sm"
+                    ? "border-white/10 bg-[#111018]"
+                    : "border-slate-200 bg-white shadow-sm"
                 }`}
               >
                 <p className={`text-xs font-medium ${isDarkMode ? "text-slate-400" : "text-slate-500"}`}>
@@ -2464,12 +2203,10 @@ export default function HomePage() {
                 </p>
 
                 <div className="flex items-center gap-1.5">
-                  <motion.button
-                    whileHover={safeCurrentPage > 1 ? { scale: 1.03 } : undefined}
-                    whileTap={safeCurrentPage > 1 ? { scale: 0.96 } : undefined}
+                  <button
                     disabled={safeCurrentPage === 1}
                     onClick={() => handlePageChange(safeCurrentPage - 1)}
-                    className={`flex items-center gap-1 rounded-xl border px-3 py-2 text-xs font-semibold transition ${
+                    className={`flex items-center gap-1 rounded-xl border px-3 py-2 text-xs font-semibold ${
                       safeCurrentPage === 1
                         ? isDarkMode
                           ? "cursor-not-allowed border-white/5 bg-white/5 text-slate-600"
@@ -2481,7 +2218,7 @@ export default function HomePage() {
                   >
                     <ChevronLeft className="h-4 w-4" />
                     <span>ก่อนหน้า</span>
-                  </motion.button>
+                  </button>
 
                   <div className="flex items-center gap-1">
                     {Array.from({ length: totalPages }, (_, i) => i + 1).map((pageNum) => {
@@ -2490,33 +2227,24 @@ export default function HomePage() {
                         <button
                           key={pageNum}
                           onClick={() => handlePageChange(pageNum)}
-                          className={`relative flex h-9 w-9 items-center justify-center rounded-xl text-xs font-bold transition-colors ${
+                          className={`flex h-9 w-9 items-center justify-center rounded-xl text-xs font-bold ${
                             isCurrent
-                              ? "text-white"
+                              ? "bg-[#8B2CF5] text-white shadow-md shadow-purple-600/30"
                               : isDarkMode
                               ? "border border-white/10 bg-[#181622] text-slate-400 hover:border-purple-500/40 hover:text-white"
                               : "border border-slate-200 bg-white text-slate-600 hover:border-purple-400 hover:text-purple-700"
                           }`}
                         >
-                          {isCurrent && (
-                            <motion.span
-                              layoutId="activePagePill"
-                              transition={{ type: "spring", stiffness: 380, damping: 28 }}
-                              className="absolute inset-0 -z-10 rounded-xl bg-[#8B2CF5] shadow-md shadow-purple-600/35"
-                            />
-                          )}
                           {pageNum}
                         </button>
                       );
                     })}
                   </div>
 
-                  <motion.button
-                    whileHover={safeCurrentPage < totalPages ? { scale: 1.03 } : undefined}
-                    whileTap={safeCurrentPage < totalPages ? { scale: 0.96 } : undefined}
+                  <button
                     disabled={safeCurrentPage === totalPages}
                     onClick={() => handlePageChange(safeCurrentPage + 1)}
-                    className={`flex items-center gap-1 rounded-xl border px-3 py-2 text-xs font-semibold transition ${
+                    className={`flex items-center gap-1 rounded-xl border px-3 py-2 text-xs font-semibold ${
                       safeCurrentPage === totalPages
                         ? isDarkMode
                           ? "cursor-not-allowed border-white/5 bg-white/5 text-slate-600"
@@ -2528,7 +2256,7 @@ export default function HomePage() {
                   >
                     <span>ถัดไป</span>
                     <ChevronRight className="h-4 w-4" />
-                  </motion.button>
+                  </button>
                 </div>
               </div>
             )}
@@ -2541,7 +2269,7 @@ export default function HomePage() {
 
       {/* Footer */}
       <footer
-        className={`relative z-10 border-t py-8 text-center text-xs transition-colors duration-500 ${
+        className={`relative z-10 border-t py-8 text-center text-xs ${
           isDarkMode ? "border-white/5 bg-[#060509] text-slate-500" : "border-slate-200 bg-white text-slate-500"
         }`}
       >
@@ -2555,13 +2283,14 @@ export default function HomePage() {
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+            transition={{ duration: 0.18 }}
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"
           >
             <motion.div
-              initial={{ opacity: 0, scale: 0.92, y: 12 }}
+              initial={{ opacity: 0, scale: 0.94, y: 10 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.92, y: 12 }}
-              transition={{ type: "spring", stiffness: 360, damping: 28 }}
+              exit={{ opacity: 0, scale: 0.94, y: 10 }}
+              transition={{ duration: 0.2 }}
               className={`w-full max-w-md rounded-2xl border p-6 shadow-2xl ${
                 isDarkMode
                   ? "border-purple-500/30 bg-[#13121A] shadow-purple-900/40"
